@@ -6,7 +6,7 @@
 <meta name="description" content="RollCall · Misdinar St. Rafael · Attendance for Paroki Kelapa Gading.">
 <title>RollCall · Misdinar St. Rafael</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./cahaya.css?v=vertical-icon-menu-20261229">
+<link rel="stylesheet" href="./cahaya.css?v=no-horizontal-scroll-20261229">
 </head>
 <body>
 <div id="app"><div class="loading"><div class="spinner"></div>Opening the ledger…</div></div>
@@ -1523,17 +1523,17 @@
       var flag = '';
       if (isMissingSignOut(item)) flag = ' <span class="flag flag-missing">Missing sign-out</span>';
       else if (isAccidentalTap(item)) flag = ' <span class="flag flag-tap">Possible accidental tap</span>';
-      var person='';if(state.user&&state.user.role==='supervisor'){var match=(state.roster&&state.roster.participants||[]).find(function(p){return p.id===item.participant_id});person='<td><div class="ledger-acolyte">'+(match?acolyteAvatarMarkup(match,state.language==='id'):'')+'<span class="ledger-acolyte-copy"><span>'+(match?esc(match.display_name):'Misdinar')+'</span>'+(match?acolyteGroupChipMarkup(match,state.language==='id'):'')+'</span></div></td>'}
+      var person='';if(state.user&&state.user.role==='supervisor'){var match=(state.roster&&state.roster.participants||[]).find(function(p){return p.id===item.participant_id});person='<td data-field="acolyte" data-label="'+(state.language==='id'?'Misdinar':'Acolyte')+'"><div class="ledger-acolyte">'+(match?acolyteAvatarMarkup(match,state.language==='id'):'')+'<span class="ledger-acolyte-copy"><span>'+(match?esc(match.display_name):'Misdinar')+'</span>'+(match?acolyteGroupChipMarkup(match,state.language==='id'):'')+'</span></div></td>'}
       var dayLabel = participantFormat ? formatAssignmentDay(item.day) : formatDay(item.day);
       var allSessions = MASS_SCHEDULE.weekday.concat(MASS_SCHEDULE.saturday, MASS_SCHEDULE.sunday);
       var matchedSession = allSessions.find(function (session) { return session.id === item.mass_session; });
       var siteLabel = matchedSession ? (matchedSession.site.toLocaleLowerCase().indexOf('yakobus') >= 0 ? 'Yakobus' : 'P2') : '—';
       var massTime = matchedSession ? matchedSession.time : '—';
-      return person+'<td>' + esc(dayLabel) + flag + '</td>'
-        + '<td>' + esc(massTime) + '</td><td>' + esc(siteLabel) + '</td>'
-        + '<td>' + esc(formatTime(item.punch_in)) + '</td>'
-        + '<td>' + (item.punch_out ? esc(formatTime(item.punch_out)) : '—') + '</td>'
-        + '<td>' + esc(displayDuration(item)) + '</td></tr>';
+      return person+'<td data-field="day" data-label="'+(state.language==='id'?'Hari':'Day')+'">' + esc(dayLabel) + flag + '</td>'
+        + '<td data-field="time" data-label="'+(state.language==='id'?'Waktu Misa':'Mass time')+'">' + esc(massTime) + '</td><td data-field="site" data-label="'+(state.language==='id'?'Lokasi Misa':'Mass location')+'">' + esc(siteLabel) + '</td>'
+        + '<td data-field="in" data-label="'+(state.language==='id'?'Masuk':'In')+'">' + esc(formatTime(item.punch_in)) + '</td>'
+        + '<td data-field="out" data-label="'+(state.language==='id'?'Keluar':'Out')+'">' + (item.punch_out ? esc(formatTime(item.punch_out)) : '—') + '</td>'
+        + '<td data-field="duration" data-label="'+(state.language==='id'?'Durasi':'Duration')+'">' + esc(displayDuration(item)) + '</td></tr>';
     }).join('');
     return head + '<div class="table-wrap"><table><thead><tr>'+(state.user&&state.user.role==='supervisor'?'<th scope="col">'+(state.language==='id'?'Misdinar':'Acolyte')+'</th>':'')+'<th scope="col">' + (state.language === 'id' ? 'Hari' : 'Day') + '</th><th scope="col">' + (state.language === 'id' ? 'Waktu Misa' : 'Mass time') + '</th><th scope="col">' + (state.language === 'id' ? 'Lokasi Misa' : 'Mass location') + '</th><th scope="col">' + (state.language === 'id' ? 'Masuk' : 'In') + '</th><th scope="col">' + (state.language === 'id' ? 'Keluar' : 'Out') + '</th><th scope="col">' + (state.language === 'id' ? 'Durasi' : 'Duration') + '</th></tr></thead><tbody>'
       + rows + '</tbody></table></div>';
@@ -1571,7 +1571,7 @@
         var label = (idLanguage?'Pilih kelompok untuk ':'Assign group for ') + formatAssignmentDay(entry.day) + ' ' + session.time + ' · ' + session.site;
         var siteLabel = session.site.indexOf('(P2)') >= 0 ? 'P2' : (session.site.toLocaleLowerCase().indexOf('yakobus') >= 0 ? 'Yakobus' : session.site);
         var options = groups.map(function (code) { return '<option value="' + code + '"' + (code === group ? ' selected' : '') + '>' + (idLanguage?'Kelompok ':'Group ') + code + '</option>'; }).join('');
-        return '<tr><td class="assignment-date">' + esc(formatAssignmentDay(entry.day)) + '</td><td class="assignment-time">' + esc(session.time) + '</td><td class="assignment-site">' + esc(siteLabel) + '</td><td><div class="assignment-group-cell"><select class="group-assignment-select" data-assignment-day="' + entry.day + '" data-assignment-session="' + entry.session_id + '" aria-label="' + esc(label) + '"' + (saving ? ' disabled' : '') + '>' + options + '</select>' + (saving ? '<span class="assignment-saving">' + (idLanguage?'Menyimpan…':'Saving…') + '</span>' : '') + '<button type="button" class="btn btn-ghost btn-sm mass-ledger-link" data-action="open-mass-detail" data-day="' + entry.day + '" data-session="' + entry.session_id + '" aria-label="' + (idLanguage?'Buka ledger':'Open ledger') + '" title="' + (idLanguage?'Buka ledger':'Open ledger') + '">↗</button></div></td></tr>';
+        return '<tr><td class="assignment-date" data-field="day" data-label="' + (idLanguage?'Tanggal':'Date') + '">' + esc(formatAssignmentDay(entry.day)) + '</td><td class="assignment-time" data-field="time" data-label="' + (idLanguage?'Waktu':'Time') + '">' + esc(session.time) + '</td><td class="assignment-site" data-field="site" data-label="' + (idLanguage?'Lokasi':'Site') + '">' + esc(siteLabel) + '</td><td data-field="group" data-label="' + (idLanguage?'Kelompok':'Group') + '"><div class="assignment-group-cell"><select class="group-assignment-select" data-assignment-day="' + entry.day + '" data-assignment-session="' + entry.session_id + '" aria-label="' + esc(label) + '"' + (saving ? ' disabled' : '') + '>' + options + '</select>' + (saving ? '<span class="assignment-saving">' + (idLanguage?'Menyimpan…':'Saving…') + '</span>' : '') + '<button type="button" class="btn btn-ghost btn-sm mass-ledger-link" data-action="open-mass-detail" data-day="' + entry.day + '" data-session="' + entry.session_id + '" aria-label="' + (idLanguage?'Buka ledger':'Open ledger') + '" title="' + (idLanguage?'Buka ledger':'Open ledger') + '">↗</button></div></td></tr>';
       }).join('');
       return '<details class="assignment-month" data-assignment-month="' + month.key + '"' + (state.assignmentMonthOpen === month.key ? ' open' : '') + '><summary>' + month.label + ' · ' + monthEntries.length + (idLanguage?' Misa':' Masses') + '</summary>'
         + '<div class="table-wrap"><table><thead><tr><th scope="col">' + (idLanguage?'Tanggal':'Date') + '</th><th scope="col">' + (idLanguage?'Waktu':'Time') + '</th><th scope="col">' + (idLanguage?'Lokasi':'Site') + '</th><th scope="col">' + (idLanguage?'Kelompok':'Group') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div></details>';
