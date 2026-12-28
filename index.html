@@ -74,27 +74,27 @@
 
   function currentAssignmentMonths(now) {
     var current = now || new Date();
-    return [
-      { year: current.getFullYear(), month: current.getMonth() },
-      { year: current.getMonth() === 11 ? current.getFullYear() + 1 : current.getFullYear(), month: (current.getMonth() + 1) % 12 }
-    ];
+    var today = jakartaDayKey(current).split('-');
+    return [{ year: Number(today[0]), month: Number(today[1]) - 1 }];
   }
 
   function assignmentMonthKey(months) {
-    return months.map(function (month) { return month.year + '-' + String(month.month + 1).padStart(2, '0'); }).join('|');
+    return months.map(function (month) { return month.year + '-' + String(month.month + 1).padStart(2, '0'); }).join('|') + '|' + jakartaDayKey();
   }
 
   function buildWeekendGroupAssignments(months) {
     var groups = ['A','B','C','D','E','F','G','H'];
     var entries = [];
+    var today = jakartaDayKey();
     (months || currentAssignmentMonths()).forEach(function (month) {
       var monthEntries = [];
       var lastDay = new Date(month.year, month.month + 1, 0).getDate();
       for (var dayNumber = 1; dayNumber <= lastDay; dayNumber += 1) {
-        var date = new Date(month.year, month.month, dayNumber);
-        var weekday = date.getDay();
+        var date = new Date(Date.UTC(month.year, month.month, dayNumber));
+        var weekday = date.getUTCDay();
         if (weekday !== 0 && weekday !== 6) continue;
         var dayKey = month.year + '-' + String(month.month + 1).padStart(2, '0') + '-' + String(dayNumber).padStart(2, '0');
+        if (dayKey < today) continue;
         massSessionsFor(dayKey).forEach(function (session) { monthEntries.push({ day: dayKey, session_id: session.id }); });
       }
       var randomState = (month.year * 100 + month.month + 1) | 0;
@@ -127,6 +127,7 @@
     if (key === WEEKEND_GROUP_ASSIGNMENT_MONTH_KEY) return false;
     WEEKEND_GROUP_ASSIGNMENT_MONTH_KEY = key;
     WEEKEND_GROUP_ASSIGNMENTS = buildWeekendGroupAssignments(months);
+    if (state.massDetail && !isWeekendAssignment(state.massDetail.day, state.massDetail.sessionId)) state.massDetail = null;
     return true;
   }
   var DEMO_GROUP_MEMBERS = [
@@ -904,6 +905,11 @@
   }
 
   function openMassDetail(day, sessionId) {
+    if (!day || day < jakartaDayKey() || !isWeekendAssignment(day, sessionId)) {
+      state.massDetail = null;
+      render();
+      return Promise.resolve();
+    }
     state.massDetail = { day: day, sessionId: sessionId, items: [], loading: true, error: null, hasMore: false, nextOffset: null };
     state.historyParticipant = 'all';
     render();
