@@ -1,0 +1,2959 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="RollCall · Misdinar St. Rafael · Attendance for Paroki Kelapa Gading.">
+<title>RollCall · Misdinar St. Rafael</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/cahaya.css">
+</head>
+<body>
+<div id="app"><div class="loading"><div class="spinner"></div>Opening the ledger…</div></div>
+<script>
+(function () {
+  'use strict';
+
+  var TOKEN_KEY = 'attendance.sessionToken';
+  var DEMO_KEY = 'rollcall.demo-data';
+  var GROUP_ASSIGNMENT_KEY = 'rollcall.mass-group-assignments';
+
+  var MESSAGES = {
+    invalid_credentials: 'Username or password is incorrect.',
+    username_taken: 'That username is already taken. Try another one.',
+    invalid_username: 'Username must be 3-32 characters: lowercase letters, numbers, or underscores.',
+    invalid_password: 'Password must be at least 8 characters.',
+    invalid_display_name: 'Please enter a display name (up to 64 characters).',
+    invalid_role: 'Choose either Supervisor or Acolyte.',
+    invalid_body: 'The request could not be understood. Please try again.',
+    invalid_participant: 'That acolyte could not be identified.',
+    invalid_punch_type: 'That punch type is not recognised.',
+    already_punched_in: 'That acolyte already has an open session. Resolve it before signing in again.',
+    no_open_punch: 'There is no open punch to close for today.',
+    multiple_open_sessions: 'This acolyte has more than one open session. Resolve each session in Needs attention before punching out.',
+    punch_conflict: 'That record was just changed by someone else. The list has been refreshed.',
+    participant_not_found: 'That acolyte no longer exists.',
+    invalid_record: 'That attendance record could not be identified.',
+    invalid_note: 'Add a short audit note explaining the correction.',
+    invalid_punch_out: 'The corrected sign-out time is not valid.',
+    punch_out_before_punch_in: 'The corrected sign-out must come after the sign-in.',
+    record_not_open: 'That session is already closed, so there is nothing to correct.',
+    login_required: 'Your session expired. Please sign in again.',
+    forbidden: 'Your account does not have access to that.',
+    database_request_failed: 'The attendance service is temporarily unavailable. Please try again.',
+    network_error: 'Could not reach the server. Check your connection and try again.',
+    invalid_response: 'The server returned an unexpected response. Please try again.',
+    access_denied: 'Check your site access and sign in again.',
+    request_failed: 'The request failed. Please check the current state and try again.'
+  };
+
+  // Weekly parish schedule. Keep session codes stable so historical entries
+  // continue to show the service they belong to.
+  var MASS_SCHEDULE = {
+    weekday: [{ id: 'weekday_1830_yakobus', time: '18:30', site: 'Gereja St Yakobus' }],
+    saturday: [{ id: 'sat_1700_yakobus', time: '17:00', site: 'Gereja St Yakobus' }],
+    sunday: [
+      { id: 'sun_0730_p2', time: '07:30', site: 'Stasi Pegangsaan Dua (P2)' },
+      { id: 'sun_0800_yakobus', time: '08:00', site: 'Gereja St Yakobus' },
+      { id: 'sun_1030_p2', time: '10:30', site: 'Stasi Pegangsaan Dua (P2)' },
+      { id: 'sun_1100_yakobus', time: '11:00', site: 'Gereja St Yakobus' },
+      { id: 'sun_1700_yakobus', time: '17:00', site: 'Gereja St Yakobus' }
+    ]
+  };
+
+  function jakartaDayKey(date) {
+    return new Date((date || new Date()).getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
+
+  function massSessionsFor(day) {
+    var weekday = new Date(String(day || jakartaDayKey()) + 'T12:00:00+07:00').getUTCDay();
+    if (weekday === 0) return MASS_SCHEDULE.sunday;
+    if (weekday === 6) return MASS_SCHEDULE.saturday;
+    return MASS_SCHEDULE.weekday;
+  }
+
+  function currentAssignmentMonths(now) {
+    var current = now || new Date();
+    return [
+      { year: current.getFullYear(), month: current.getMonth() },
+      { year: current.getMonth() === 11 ? current.getFullYear() + 1 : current.getFullYear(), month: (current.getMonth() + 1) % 12 }
+    ];
+  }
+
+  function assignmentMonthKey(months) {
+    return months.map(function (month) { return month.year + '-' + String(month.month + 1).padStart(2, '0'); }).join('|');
+  }
+
+  function buildWeekendGroupAssignments(months) {
+    var groups = ['A','B','C','D','E','F','G','H'];
+    var entries = [];
+    (months || currentAssignmentMonths()).forEach(function (month) {
+      var monthEntries = [];
+      var lastDay = new Date(month.year, month.month + 1, 0).getDate();
+      for (var dayNumber = 1; dayNumber <= lastDay; dayNumber += 1) {
+        var date = new Date(month.year, month.month, dayNumber);
+        var weekday = date.getDay();
+        if (weekday !== 0 && weekday !== 6) continue;
+        var dayKey = month.year + '-' + String(month.month + 1).padStart(2, '0') + '-' + String(dayNumber).padStart(2, '0');
+        massSessionsFor(dayKey).forEach(function (session) { monthEntries.push({ day: dayKey, session_id: session.id }); });
+      }
+      var randomState = (month.year * 100 + month.month + 1) | 0;
+      function random() {
+        randomState = (randomState + 0x6D2B79F5) | 0;
+        var value = randomState;
+        value = Math.imul(value ^ (value >>> 15), value | 1);
+        value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+      }
+      for (var i = monthEntries.length - 1; i > 0; i -= 1) {
+        var j = Math.floor(random() * (i + 1));
+        var item = monthEntries[i]; monthEntries[i] = monthEntries[j]; monthEntries[j] = item;
+      }
+      var groupAssignments = monthEntries.map(function (_, index) { return groups[index % groups.length]; });
+      for (var k = groupAssignments.length - 1; k > 0; k -= 1) {
+        var swap = Math.floor(random() * (k + 1));
+        var group = groupAssignments[k]; groupAssignments[k] = groupAssignments[swap]; groupAssignments[swap] = group;
+      }
+      monthEntries.forEach(function (entry, index) { entries.push({ day: entry.day, session_id: entry.session_id, group: groupAssignments[index] }); });
+    });
+    return entries;
+  }
+
+  var WEEKEND_GROUP_ASSIGNMENT_MONTH_KEY = assignmentMonthKey(currentAssignmentMonths());
+  var WEEKEND_GROUP_ASSIGNMENTS = buildWeekendGroupAssignments();
+  function updateWeekendGroupAssignmentsForCurrentMonth() {
+    var months = currentAssignmentMonths();
+    var key = assignmentMonthKey(months);
+    if (key === WEEKEND_GROUP_ASSIGNMENT_MONTH_KEY) return false;
+    WEEKEND_GROUP_ASSIGNMENT_MONTH_KEY = key;
+    WEEKEND_GROUP_ASSIGNMENTS = buildWeekendGroupAssignments(months);
+    return true;
+  }
+  var DEMO_GROUP_MEMBERS = [
+    { username: 'budi', display_name: 'Budi Santoso', group_code: 'A' },
+    { username: 'siti', display_name: 'Siti Lestari', group_code: 'B' },
+    { username: 'rina', display_name: 'Rina Putri', group_code: 'C' },
+    { username: 'adi', display_name: 'Adi Pratama', group_code: 'D' },
+    { username: 'maria', display_name: 'Maria Clara', group_code: 'E' },
+    { username: 'yosef', display_name: 'Yosef Nugraha', group_code: 'F' },
+    { username: 'agnes', display_name: 'Agnes Putri', group_code: 'G' },
+    { username: 'lukas', display_name: 'Lukas Wijaya', group_code: 'H' }
+  ];
+  function groupForMass(day, sessionId) {
+    var override = state.groupAssignmentOverrides && state.groupAssignmentOverrides[day + '|' + sessionId];
+    if (override) return override;
+    var assignment = WEEKEND_GROUP_ASSIGNMENTS.find(function (entry) { return entry.day === day && entry.session_id === sessionId; });
+    return assignment ? assignment.group : '';
+  }
+
+  function isWeekendAssignment(day, sessionId) {
+    return WEEKEND_GROUP_ASSIGNMENTS.some(function (entry) { return entry.day === day && entry.session_id === sessionId; });
+  }
+
+  function groupLabel(group) {
+    return group ? (state.language === 'id' ? 'Kelompok ' : 'Group ') + group : '';
+  }
+
+  function massSessionDisplay(session, day) {
+    var group = groupLabel(groupForMass(day, session.id));
+    return 'Misa ' + session.time + ' · ' + session.site + (group ? ' · ' + group : '');
+  }
+
+  function activeMassSession() {
+    var sessions = massSessionsFor(state.roster && state.roster.day);
+    return sessions.find(function (session) { return session.id === state.massSessionCode; }) || sessions[0];
+  }
+
+  function massSessionLabel(id, day) {
+    var all = MASS_SCHEDULE.weekday.concat(MASS_SCHEDULE.saturday, MASS_SCHEDULE.sunday);
+    var session = all.find(function (item) { return item.id === id; });
+    return session ? massSessionDisplay(session, day) : '—';
+  }
+
+  function resolveMessage(code) {
+    return Object.prototype.hasOwnProperty.call(MESSAGES, code) ? MESSAGES[code] : MESSAGES.request_failed;
+  }
+
+  function readGroupAssignmentOverrides() {
+    try { var saved = localStorage.getItem(GROUP_ASSIGNMENT_KEY); var parsed = saved ? JSON.parse(saved) : {}; return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}; } catch (e) { return {}; }
+  }
+
+  function writeGroupAssignmentOverrides(overrides) {
+    try { localStorage.setItem(GROUP_ASSIGNMENT_KEY, JSON.stringify(overrides)); } catch (e) { /* keep this browser session usable */ }
+  }
+
+  function apiError(message, code, status) {
+    var error = new Error(message);
+    error.name = 'ApiError';
+    error.code = code;
+    error.status = status || 0;
+    return error;
+  }
+
+  // --- state ---
+
+  var state = {
+    booting: true,
+    user: null,
+    token: null,
+    authMode: 'login',
+    form: { username: '', password: '', displayName: '', role: 'participant' },
+    error: null,
+    submitting: false,
+    roster: null,
+    rosterError: null,
+    pendingPunch: null,
+    history: { items: [], hasMore: false, nextOffset: null, loading: false },
+    mine: { items: [], hasMore: false, nextOffset: null, loading: false },
+    mineStats: { data: null, loading: false, error: null },
+    anomalies: null,
+    anomaliesLoading: false,
+    thresholds: null,
+    showTaps: false,
+    resolveFor: null,
+    resolveOut: '',
+    resolveNote: '',
+    cutoffRunning: false,
+    cutoffFailedThisVisit: false,
+    toast: null
+    ,theme: (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'malam' : 'gading'
+    ,language: 'id'
+    ,largeText: false
+    ,season: 'auto'
+    ,sparkleId: null
+    ,historyParticipant: 'all'
+    ,ledgerSearch: ''
+    ,ledgerDateFilter: ''
+    ,ledgerMassFilter: ''
+    ,ledgerSearchTimer: null
+    ,historyFilters: {}
+    ,ledgerNoMatches: false
+    ,rosterSearch: ''
+    ,tabRipple: null
+    ,authTransition: false
+    ,authTransitionKind: 'signin'
+    ,refreshSpinning: false
+    ,massSessionCode: ''
+    ,groupAssignmentOverrides: readGroupAssignmentOverrides()
+    ,groupAssignmentError: null
+    ,assignmentMonthOpen: ''
+    ,assignmentGroupFilter: ''
+    ,pendingGroupAssignment: ''
+    ,massDetail: null
+    ,pendingGroupMember: ''
+    ,groupMemberError: null
+    ,selectedGroup: 'A'
+    ,groupAddOpen: false
+    ,groupMemberSearch: ''
+    ,supervisorTab: 'overview'
+    ,participantTab: 'today'
+    ,accountOpen: false
+    ,accountTab: 'profile'
+    ,accountDraft: null
+    ,accountPhotoError: null
+    ,accountSaving: false
+    ,accountError: null
+    ,accountNotice: null
+  };
+  var pageTabTransition = { phase: 'idle', pending: null, run: 0, cancelers: [], dirty: false, allowRender: false };
+  var groupSelectionTransition = { phase: 'idle', pending: null, run: 0, cancelers: [], dirty: false, allowRender: false };
+
+  function defaultAccountPreferences() {
+    return {
+      theme: window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'malam' : 'gading',
+      language: 'id',
+      largeText: false,
+      season: 'auto'
+    };
+  }
+
+  function accountPreferencesKey(user) {
+    return user && user.id ? 'rollcall-preferences:' + encodeURIComponent(user.id) : '';
+  }
+
+  function applyAccountPreferences(user) {
+    var preferences = defaultAccountPreferences();
+    try {
+      var saved = accountPreferencesKey(user) && localStorage.getItem(accountPreferencesKey(user));
+      if (saved) {
+        var parsed = JSON.parse(saved);
+        if (parsed && (parsed.theme === 'gading' || parsed.theme === 'malam')) preferences.theme = parsed.theme;
+        if (parsed && (parsed.language === 'id' || parsed.language === 'en')) preferences.language = parsed.language;
+        if (parsed && typeof parsed.largeText === 'boolean') preferences.largeText = parsed.largeText;
+        if (parsed && ['auto','ordinary','advent','christmas','lent','easter','pentecost','rose'].indexOf(parsed.season) >= 0) preferences.season = parsed.season;
+      }
+    } catch (e) { /* use isolated defaults for this account */ }
+    state.theme = preferences.theme;
+    state.language = preferences.language;
+    state.largeText = preferences.largeText;
+    state.season = preferences.season;
+  }
+
+  function saveAccountPreferences() {
+    var key = accountPreferencesKey(state.user);
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify({ theme: state.theme, language: state.language, largeText: state.largeText, season: state.season }));
+    } catch (e) { /* keep current preferences for this session */ }
+  }
+
+  function clearAccountEditingState() {
+    state.accountOpen = false;
+    state.accountTab = 'profile';
+    state.accountDraft = null;
+    state.accountPhotoError = null;
+    state.accountSaving = false;
+    state.accountError = null;
+    state.accountNotice = null;
+  }
+
+  function readToken() {
+    try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; }
+  }
+  function writeToken(token) {
+    try { if (token) localStorage.setItem(TOKEN_KEY, token); else localStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage unavailable */ }
+  }
+
+  function demoEnabled() {
+    return new URLSearchParams(window.location.search).get('demo') === '1' || isLocalPreview();
+  }
+  function demoData() {
+    try {
+      var saved = localStorage.getItem(DEMO_KEY);
+      if (saved) {
+        var stored = JSON.parse(saved);
+        var updated = false;
+        (stored.attendance || []).forEach(function (record) {
+          if (!record.mass_session) { record.mass_session = massSessionsFor(record.day)[0].id; updated = true; }
+        });
+        if (updated) saveDemoData(stored);
+        return ensureDemoGroupMembers(stored);
+      }
+    } catch (e) { /* use fresh sample records */ }
+    var today = utcDayKey(), now = Date.now(), demoSession = massSessionsFor(today)[0].id;
+    var data = { users: [
+      {id:'demo-supervisor',username:'supervisor',display_name:'Maria Koordinator',role:'supervisor',password:'supervisor123'}
+    ].concat(DEMO_GROUP_MEMBERS.map(function (sample) { return { id: 'demo-group-' + sample.group_code.toLowerCase(), username: sample.username, display_name: sample.display_name, role: 'participant', password: 'participant123', group_code: sample.group_code }; })), attendance: [
+      {id:'demo-budi-today',participant_id:'demo-group-a',day:today,mass_session:demoSession,punch_in:new Date(now-42*60000).toISOString(),punch_out:null,punched_by:'demo-supervisor'},
+      {id:'demo-siti-today',participant_id:'demo-group-b',day:today,mass_session:demoSession,punch_in:new Date(now-100*60000).toISOString(),punch_out:new Date(now-20*60000).toISOString(),punched_by:'demo-supervisor'}
+    ]};
+    saveDemoData(data); return data;
+  }
+  function saveDemoData(data) { try { localStorage.setItem(DEMO_KEY, JSON.stringify(data)); } catch (e) { /* sample still works in memory */ } }
+  function autoCloseDemoSessions(data) {
+    var now = Date.now(), closed = [];
+    (data.attendance || []).forEach(function (record) {
+      if (record.punch_out) return;
+      var start = Date.parse(record.punch_in), out = start + 2 * 60 * 60 * 1000;
+      if (!isNaN(start) && now >= out) {
+        record.punch_out = new Date(out).toISOString();
+        record.auto_signout = true;
+        record.audit_note = 'Automatic sign-out two hours after sign-in.';
+        closed.push(record);
+      }
+    });
+    if (closed.length) saveDemoData(data);
+    return closed;
+  }
+  function ensureDemoGroupMembers(data) {
+    var changed = false;
+    var cleanupKey = 'rollcall-demo-unassigned-cleanup-v1';
+    try {
+      if (localStorage.getItem(cleanupKey) !== 'done') {
+        var removedIds = data.users.filter(function (user) {
+          return user.role === 'participant' && String(user.id).indexOf('demo-') === 0 && !/^[A-H]$/.test(user.group_code || '');
+        }).map(function (user) { return user.id; });
+        if (removedIds.length) {
+          data.users = data.users.filter(function (user) { return removedIds.indexOf(user.id) === -1; });
+          data.attendance = (data.attendance || []).filter(function (record) { return removedIds.indexOf(record.participant_id) === -1; });
+          changed = true;
+        }
+        localStorage.setItem(cleanupKey, 'done');
+      }
+    } catch (e) { /* keep preview usable when storage is unavailable */ }
+    DEMO_GROUP_MEMBERS.forEach(function (sample) {
+      var account = data.users.find(function (user) { return user.username === sample.username; });
+      if (!account) {
+        data.users.push({ id: 'demo-group-' + sample.group_code.toLowerCase(), username: sample.username, display_name: sample.display_name, role: 'participant', password: 'participant123', group_code: sample.group_code });
+        changed = true;
+      } else if (!account.group_code) {
+        account.group_code = sample.group_code;
+        changed = true;
+      }
+    });
+    if (changed) saveDemoData(data);
+    return data;
+  }
+  function demoApi(action, options) {
+    options = options || {}; var body = options.body || {}, db = demoData();
+    var autoClosed = autoCloseDemoSessions(db);
+    var user = db.users.find(function (item) { return item.id === (options.token !== undefined ? options.token : state.token); });
+    var today = utcDayKey();
+    function fail(code, status, detail) { var err = apiError(resolveMessage(code), code, status); err.detail = detail || {}; return Promise.reject(err); }
+    function page(rows) { var offset = Number((options.params || {}).offset || 0), sorted = rows.slice().sort(function(a,b){return b.punch_in.localeCompare(a.punch_in)}), items=sorted.slice(offset,offset+20); return {items:items,hasMore:offset+items.length<sorted.length,nextOffset:offset+items.length<sorted.length?offset+items.length:null}; }
+    var thresholds = {open_session_hours:2,short_session_minutes:1};
+    if (action === 'login' || action === 'register') {
+      var username = String(body.username || '').trim().toLowerCase(), account = db.users.find(function(item){return item.username===username;});
+      if (action === 'register') {
+        if (!/^[a-z0-9_]{3,32}$/.test(username)) return fail('invalid_username',400);
+        if (account) return fail('username_taken',409);
+        account = {id:'demo-'+(window.crypto&&crypto.randomUUID?crypto.randomUUID():String(Date.now())),username:username,display_name:String(body.display_name||username),role:body.role==='supervisor'?'supervisor':'participant',password:String(body.password||'')};
+        db.users.push(account); saveDemoData(db);
+      } else if (!account && username) {
+        account = {id:'demo-'+(window.crypto&&crypto.randomUUID?crypto.randomUUID():String(Date.now())),username:username,display_name:username,role:username.indexOf('supervisor')>=0?'supervisor':'participant',password:String(body.password||'')}; db.users.push(account); saveDemoData(db);
+      } else if (!account || (account.password !== String(body.password||'') && account.id.indexOf('demo-') !== 0)) return fail('invalid_credentials',401);
+      return Promise.resolve({token:account.id,user:{id:account.id,username:account.username,display_name:account.display_name,role:account.role,profile_photo:account.profile_photo||null}});
+    }
+    if (action === 'me') return user ? Promise.resolve({user:{id:user.id,username:user.username,display_name:user.display_name,role:user.role,profile_photo:user.profile_photo||null},thresholds:thresholds}) : fail('login_required',401);
+    if (action === 'update_profile') {
+      if (!user) return fail('login_required',401);
+      var nextUsername=String(body.username||'').trim().toLowerCase();
+      var nextName=String(body.display_name||'').trim();
+      if (!/^[a-z0-9_]{3,32}$/.test(nextUsername)) return fail('invalid_username',400);
+      if (nextName.length<1||nextName.length>64) return fail('invalid_display_name',400);
+      if (db.users.some(function(item){return item.id!==user.id&&item.username===nextUsername;})) return fail('username_taken',409);
+      user.username=nextUsername;
+      user.display_name=nextName;
+      if (Object.prototype.hasOwnProperty.call(body, 'profile_photo')) user.profile_photo=body.profile_photo||null;
+      saveDemoData(db);
+      return Promise.resolve({user:{id:user.id,username:user.username,display_name:user.display_name,role:user.role,profile_photo:user.profile_photo||null}});
+    }
+    if (action === 'logout') return Promise.resolve({ok:true});
+    if (!user) return fail('login_required',401);
+    if (action === 'participants') {
+      if(user.role!=='supervisor')return fail('forbidden',403);
+      var sessionId = (options.params || {}).mass_session || massSessionsFor(today)[0].id;
+      state.massSessionCode = sessionId;
+      return Promise.resolve({day:today,participants:db.users.filter(function(item){return item.role==='participant'}).map(function(p){var record=db.attendance.filter(function(r){return r.participant_id===p.id&&r.day===today&&r.mass_session===sessionId;}).sort(function(a,b){return b.punch_in.localeCompare(a.punch_in);})[0];return {id:p.id,username:p.username,display_name:p.display_name,role:p.role,group_code:p.group_code||'',profile_photo:p.profile_photo||null,today:record||null};})});
+    }
+    if (action === 'mass_group_assignments') {
+      if(user.role!=='supervisor')return fail('forbidden',403);
+      var overrides=readGroupAssignmentOverrides();
+      return Promise.resolve({assignments:Object.keys(overrides).map(function(key){var parts=key.split('|');return {day:parts[0],mass_session:parts[1],group_code:overrides[key]};})});
+    }
+    if (action === 'save_mass_group_assignment') {
+      if(user.role!=='supervisor')return fail('forbidden',403);
+      if(!isWeekendAssignment(body.day,body.mass_session)||!/^[A-H]$/.test(body.group_code))return fail('invalid_group_assignment',400);
+      var nextOverrides=readGroupAssignmentOverrides();
+      nextOverrides[body.day+'|'+body.mass_session]=body.group_code;
+      writeGroupAssignmentOverrides(nextOverrides);
+      return Promise.resolve({assignment:{day:body.day,mass_session:body.mass_session,group_code:body.group_code}});
+    }
+    if (action === 'save_acolyte_group') {
+      if(user.role!=='supervisor')return fail('forbidden',403);
+      var member=db.users.find(function(item){return item.id===body.participant_id&&item.role==='participant';});
+      if(!member||!(body.group_code===''||/^[A-H]$/.test(body.group_code)))return fail('invalid_group_member',400);
+      member.group_code=body.group_code||'';
+      saveDemoData(db);
+      return Promise.resolve({participant:{id:member.id,username:member.username,display_name:member.display_name,group_code:member.group_code}});
+    }
+    if (action === 'history') return user.role==='supervisor' ? Promise.resolve(page(db.attendance.filter(function(r){var params=options.params||{},ids=(params.participant_ids||'').split(',').filter(Boolean);return (!params.participant_id||r.participant_id===params.participant_id)&&(!ids.length||ids.indexOf(r.participant_id)>=0)&&(!params.day||r.day===params.day)&&(!params.mass_session||r.mass_session===params.mass_session);}))) : fail('forbidden',403);
+    if (action === 'my_attendance') return Promise.resolve(page(db.attendance.filter(function(r){return r.participant_id===user.id;})));
+    if (action === 'my_attendance_stats') return Promise.resolve({stats:summarizeParticipantAttendance(db.attendance.filter(function(r){return r.participant_id===user.id;}))});
+    if (action === 'anomalies') {
+      if (user.role !== 'supervisor') return fail('forbidden',403);
+      var openSessions = db.attendance.filter(function (record) { return !record.punch_out; }).map(function (record) {
+        var ageHours = (Date.now() - Date.parse(record.punch_in)) / 3600000;
+        return {id:record.id,participant_id:record.participant_id,day:record.day,mass_session:record.mass_session,punch_in:record.punch_in,age_hours:Math.round(ageHours*10)/10,stale:ageHours>=thresholds.open_session_hours};
+      });
+      var openCounts = {};
+      openSessions.forEach(function (entry) { openCounts[entry.participant_id]=(openCounts[entry.participant_id]||0)+1; });
+      openSessions.forEach(function (entry) { entry.duplicate_open=openCounts[entry.participant_id]>1; });
+      var shortSessions = db.attendance.filter(function (record) {
+        if (!record.punch_out) return false;
+        var length = Date.parse(record.punch_out)-Date.parse(record.punch_in);
+        return length >= 0 && length < thresholds.short_session_minutes*60000;
+      }).map(function (record) {
+        var person=db.users.find(function (candidate) { return candidate.id===record.participant_id; });
+        return {id:record.id,participant_id:record.participant_id,display_name:person?person.display_name:'Unknown',username:person?person.username:'',day:record.day,mass_session:record.mass_session,punch_in:record.punch_in,punch_out:record.punch_out,minutes:Math.max(0,Math.round((Date.parse(record.punch_out)-Date.parse(record.punch_in))/60000))};
+      });
+      openSessions.forEach(function (entry) { var person=db.users.find(function (candidate) { return candidate.id===entry.participant_id; });entry.display_name=person?person.display_name:'Unknown';entry.username=person?person.username:''; });
+      return Promise.resolve({open_sessions:openSessions,short_sessions:shortSessions,thresholds:thresholds,auto_cutoff:true});
+    }
+    if (action === 'punch') {
+      if(user.role!=='supervisor')return fail('forbidden',403);
+      var open=db.attendance.find(function(r){return r.participant_id===body.participant_id&&!r.punch_out;});
+      if(body.type==='in') { if(open)return fail('already_punched_in',409,{open_day:open.day}); var session=massSessionsFor(today).find(function(item){return item.id===body.mass_session;}); if(!session)return fail('invalid_mass_session',400); var record={id:'demo-record-'+Date.now(),participant_id:String(body.participant_id),day:today,mass_session:session.id,punch_in:new Date().toISOString(),punch_out:null,punched_by:user.id};db.attendance.push(record);saveDemoData(db);return Promise.resolve({record:record}); }
+      if(!open)return fail('no_open_punch',409);open.punch_out=new Date().toISOString();saveDemoData(db);return Promise.resolve({record:open});
+    }
+    if (action === 'resolve_punch') { var target=db.attendance.find(function(r){return r.id===body.record_id;});if(!target)return fail('invalid_record',404);target.punch_out=body.punch_out;saveDemoData(db);return Promise.resolve({record:target}); }
+    if (action === 'cutoff') return Promise.resolve({closed:autoClosed.length,records:autoClosed,audit_persisted:true});
+    return fail('request_failed',400);
+  }
+
+  // --- api ---
+
+  function api(action, options) {
+    options = options || {};
+    if (demoEnabled()) return demoApi(action, options);
+    var method = options.method || 'GET';
+    var url = new URL('/functions/v1/app?action=' + encodeURIComponent(action), window.location.origin);
+    Object.keys(options.params || {}).forEach(function (key) {
+      var value = options.params[key];
+      if (value !== null && value !== undefined) url.searchParams.set(key, String(value));
+    });
+    var headers = { Accept: 'application/json' };
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (state.token) headers['x-session-token'] = state.token;
+
+    return fetch(url.toString(), {
+      method: method,
+      headers: headers,
+      credentials: 'same-origin',
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined
+    }).then(function (response) {
+      var contentType = response.headers.get('content-type') || '';
+      if (response.redirected || contentType.indexOf('application/json') === -1) {
+        throw apiError(MESSAGES.access_denied, 'access_denied', response.status);
+      }
+      return response.json().then(function (data) {
+        var record = data && typeof data === 'object' ? data : null;
+        var code = record && typeof record.error === 'string' ? record.error : (response.ok ? null : 'request_failed');
+        if (!response.ok || code) {
+          var resolved = code || 'request_failed';
+          if (resolved === 'login_required') {
+            writeToken(null);
+            state.token = null;
+            state.user = null;
+          }
+          var failure = apiError(resolveMessage(resolved), resolved, response.status);
+          failure.detail = record;
+          throw failure;
+        }        return data;
+      }, function () {
+        throw apiError(MESSAGES.invalid_response, 'invalid_response', response.status);
+      });
+    }, function () {
+      throw apiError(MESSAGES.network_error, 'network_error');
+    });
+  }
+
+  // --- helpers ---
+
+  function esc(value) {
+    return String(value === null || value === undefined ? '' : value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '—';
+    var date = new Date(iso);
+    if (isNaN(date.getTime())) return '—';
+    return date.toLocaleTimeString(state.language === 'id' ? 'id-ID' : 'en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  }
+
+  function formatDay(day) {
+    if (!day) return '—';
+    var date = new Date(day + 'T00:00:00');
+    if (isNaN(date.getTime())) return day;
+    return date.toLocaleDateString(state.language === 'id' ? 'id-ID' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  function formatAssignmentDay(day) {
+    if (!day) return '—';
+    var parts = String(day).split('-');
+    if (parts.length !== 3) return day;
+    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(date.getTime())) return day;
+    var weekday = date.toLocaleDateString(state.language === 'id' ? 'id-ID' : 'en-GB', { weekday: 'short' });
+    return weekday + ', ' + parts[2] + '/' + parts[1] + '/' + parts[0];
+  }
+
+  function duration(fromIso, toIso) {
+    if (!fromIso) return '—';
+    var start = new Date(fromIso).getTime();
+    var end = toIso ? new Date(toIso).getTime() : Date.now();
+    if (isNaN(start) || isNaN(end) || end < start) return '—';
+    var total = Math.floor((end - start) / 60000);
+    var hours = Math.floor(total / 60);
+    var minutes = total % 60;
+    return hours + 'h ' + (minutes < 10 ? '0' : '') + minutes + 'm';
+  }
+
+  function initials(name) {
+    var parts = String(name || '?').trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  function summarizeParticipantAttendance(records) {
+    var valid = (records || []).filter(function (record) { return !isAccidentalTap(record); });
+    var weekdayCounts = [0,0,0,0,0,0,0], hourCounts = Array(24).fill(0), sessionCounts = {}, attendedDays = new Set(), dailyByDate = {};
+    var minutes = 0;
+    valid.forEach(function (record) {
+      var dateParts = String(record.day || '').split('-');
+      if (dateParts.length === 3) {
+        var weekday = new Date(Date.UTC(Number(dateParts[0]), Number(dateParts[1])-1, Number(dateParts[2]), 12)).getUTCDay();
+        weekdayCounts[weekday] += 1;
+        attendedDays.add(record.day);
+        dailyByDate[record.day] = (dailyByDate[record.day] || 0) + 1;
+      }
+      var start = Date.parse(record.punch_in);
+      if (!isNaN(start)) hourCounts[new Date(start + 7 * 60 * 60 * 1000).getUTCHours()] += 1;
+      if (record.mass_session) sessionCounts[record.mass_session] = (sessionCounts[record.mass_session] || 0) + 1;
+      if (record.punch_out) {
+        var end = Date.parse(record.punch_out), elapsed = end - start;
+        if (!isNaN(start) && !isNaN(end) && elapsed >= 60000) minutes += Math.floor(elapsed / 60000);
+      }
+    });
+    var today = jakartaDayKey(), cursor = new Date(today + 'T12:00:00+07:00'), streak = 0;
+    if (!attendedDays.has(today)) cursor.setUTCDate(cursor.getUTCDate() - 1);
+    while (attendedDays.has(jakartaDayKey(cursor))) { streak += 1; cursor.setUTCDate(cursor.getUTCDate() - 1); }
+    var dailyCounts = [];
+    for (var dayOffset = 364; dayOffset >= 0; dayOffset--) {
+      var date = new Date(today + 'T12:00:00+07:00');
+      date.setUTCDate(date.getUTCDate() - dayOffset);
+      dailyCounts.push(dailyByDate[jakartaDayKey(date)] || 0);
+    }
+    return { total_sessions: valid.length, total_minutes: minutes, weekday_counts: weekdayCounts, hour_counts: hourCounts, session_counts: sessionCounts, daily_counts: dailyCounts, streak: streak };
+  }
+
+  function safeProfilePhoto(photo) {
+    return typeof photo === 'string' && /^data:image\/(?:webp|jpeg|png);base64,[a-z0-9+/]+=*$/i.test(photo) && photo.length <= 120000 ? photo : '';
+  }
+  function profileAvatarMarkup(photo, fallback, className, alt) {
+    var safePhoto = safeProfilePhoto(photo);
+    return '<span class="' + className + '"' + (safePhoto ? '' : ' aria-hidden="true"') + '>' + (safePhoto ? '<img src="' + safePhoto + '" alt="' + esc(alt || '') + '">' : esc(fallback || 'M')) + '</span>';
+  }
+  function acolyteAvatarMarkup(person, idLanguage) {
+    var hash = 0;
+    String(person.username || '').toLowerCase().split('').forEach(function (character) { hash = ((hash * 31) + character.charCodeAt(0)) | 0; });
+    var palette = ['jewel-0','jewel-1','jewel-2','jewel-3','jewel-4','jewel-5','jewel-6'];
+    var color = palette[Math.abs(hash) % palette.length];
+    return profileAvatarMarkup(person.profile_photo, initials(person.display_name), 'avatar ' + color,
+      (idLanguage ? 'Foto profil ' : 'Profile picture of ') + person.display_name);
+  }
+  function acolyteGroupChipMarkup(person, idLanguage) {
+    var group = person && /^[A-H]$/.test(person.group_code || '') ? person.group_code : '';
+    return group ? '<span class="member-group-chip">' + (idLanguage ? 'Kelompok ' : 'Group ') + esc(group) + '</span>' : '';
+  }
+  function profilePhotoPickerMarkup(photo, fallback, name, idLanguage, disabled) {
+    return '<span class="account-avatar-control"><button type="button" class="account-avatar-picker" data-action="choose-profile-photo" aria-label="' + (idLanguage ? 'Ganti foto profil ' : 'Change profile picture for ') + esc(name) + '"' + (disabled ? ' disabled' : '') + '>'
+      + profileAvatarMarkup(photo, fallback, 'account-avatar', '')
+      + '<span class="account-avatar-edit-cue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8.5h3l1.5-2h7l1.5 2h3v10H4z"/><circle cx="12" cy="13.5" r="3.25"/></svg></span></button>'
+      + (photo ? '<button type="button" class="account-avatar-remove" data-action="remove-profile-photo" aria-label="' + (idLanguage ? 'Hapus foto profil' : 'Remove profile picture') + '" title="' + (idLanguage ? 'Hapus foto' : 'Remove picture') + '"' + (disabled ? ' disabled' : '') + '><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>' : '')
+      + '</span>';
+  }
+
+  function showToast(message, isError) {
+    state.toast = { message: message, isError: !!isError };
+    render();
+    window.setTimeout(function () {
+      if (state.toast && state.toast.message === message) { state.toast = null; render(); }
+    }, 3200);
+  }
+
+  // --- integrity rules ---
+  // Thresholds come from the server so the UI and the Function agree.
+
+  function thresholds() {
+    var source = state.thresholds || (state.anomalies && state.anomalies.thresholds) || {};
+    return {
+      openHours: typeof source.open_session_hours === 'number' ? source.open_session_hours : 2,
+      shortMinutes: typeof source.short_session_minutes === 'number' ? source.short_session_minutes : 1
+    };
+  }
+
+  function utcDayKey(date) {
+    return jakartaDayKey(date);
+  }
+
+  function ageHours(iso) {
+    var started = Date.parse(iso);
+    if (isNaN(started)) return 0;
+    return (Date.now() - started) / 3600000;
+  }
+
+  // Open sessions stop accumulating duration when the automatic two-hour
+  // sign-out threshold is reached.
+  function isMissingSignOut(record) {
+    return !!record && !record.punch_out && ageHours(record.punch_in) >= thresholds().openHours;
+  }
+
+  function isAccidentalTap(record) {
+    if (!record || !record.punch_out) return false;
+    var start = Date.parse(record.punch_in);
+    var end = Date.parse(record.punch_out);
+    if (isNaN(start) || isNaN(end)) return false;
+    return end - start < thresholds().shortMinutes * 60000;
+  }
+
+  // An overdue open session displays its scheduled two-hour closure time,
+  // never a live duration beyond the automatic sign-out.
+  function displayDuration(record) {
+    if (!record) return '—';
+    if (isMissingSignOut(record)) {
+      var start = Date.parse(record.punch_in);
+      return isNaN(start) ? '—' : duration(record.punch_in, new Date(start + thresholds().openHours * 3600000).toISOString());
+    }
+    return duration(record.punch_in, record.punch_out);
+  }
+
+  function openSessionFor(participantId) {
+    var sessions = (state.anomalies && state.anomalies.open_sessions) || [];
+    for (var i = 0; i < sessions.length; i += 1) {
+      if (sessions[i].participant_id === participantId) return sessions[i];
+    }
+    return null;
+  }
+
+  // --- data loading ---
+
+  function loadThresholds() {
+    return api('me').then(function (data) {
+      if (data && data.thresholds) {
+        state.thresholds = data.thresholds;
+        if (data.user) state.user = data.user;
+      }
+    }, function () { /* the defaults stay in place */ });
+  }
+
+  function loadAnomalies() {
+    if (state.anomaliesLoading) return Promise.resolve();
+    state.anomaliesLoading = true;
+    return api('anomalies').then(function (data) {
+      state.anomalies = data;
+      if (data && data.thresholds) state.thresholds = data.thresholds;
+      state.anomaliesLoading = false;
+      render();
+      maybeAutoCutoff();
+    }, function (error) {
+      state.anomalies = { open_sessions: [], short_sessions: [], error: error.message };
+      state.anomaliesLoading = false;
+      render();
+    });
+  }
+
+  function loadRoleData() {
+    if (!state.user) return Promise.resolve();
+    var jobs = [loadThresholds()];
+    if (state.user.role === 'supervisor') {
+      jobs.push(loadRoster(), loadHistory(0, false), loadAnomalies(), loadMassGroupAssignments());
+    } else {
+      jobs.push(loadMy(0, false));
+    }
+    return Promise.all(jobs);
+  }
+
+  function loadRoster() {
+    state.rosterError = null;
+    return api('participants', { params: { mass_session: activeMassSession().id } }).then(function (data) {
+      state.roster = { day: (data && data.day) || null, participants: (data && data.participants) || [] };
+      render();
+    }, function (error) {
+      state.rosterError = error.message || MESSAGES.request_failed;
+      render();
+    });
+  }
+
+  function loadHistory(offset, append, filters) {
+    state.history.loading = true;
+    if (filters) state.historyFilters = filters;
+    function renderWithLedgerFocus() {
+      var active = document.activeElement;
+      var focusId = active && ['ledgerAcolyteSearch', 'ledgerDateFilter', 'ledgerMassFilter'].indexOf(active.id) >= 0 ? active.id : '';
+      var selectionStart = focusId === 'ledgerAcolyteSearch' ? active.selectionStart : null;
+      var selectionEnd = focusId === 'ledgerAcolyteSearch' ? active.selectionEnd : null;
+      render();
+      if (focusId) {
+        var replacement = document.getElementById(focusId);
+        if (replacement) {
+          replacement.focus();
+          if (selectionStart !== null && typeof replacement.setSelectionRange === 'function') replacement.setSelectionRange(selectionStart, selectionEnd);
+        }
+      }
+    }
+    renderWithLedgerFocus();
+    var params = Object.assign({ offset: offset }, state.historyFilters || {});
+    return api('history', { params: params }).then(function (data) {
+      var items = (data && data.items) || [];
+      state.history.items = append ? state.history.items.concat(items) : items;
+      state.history.hasMore = !!(data && data.hasMore);
+      state.history.nextOffset = data ? data.nextOffset : null;
+    }, function (error) {
+      showToast(error.message || MESSAGES.request_failed, true);
+    }).then(function () {
+      state.history.loading = false;
+      renderWithLedgerFocus();
+    });
+  }
+
+  function applyLedgerFilters() {
+    var query = state.ledgerSearch.trim().toLocaleLowerCase();
+    var participants = state.roster && state.roster.participants || [];
+    var matchingIds = query ? participants.filter(function (person) {
+      return (person.display_name + ' ' + person.username).toLocaleLowerCase().indexOf(query) >= 0;
+    }).map(function (person) { return person.id; }) : [];
+    state.historyParticipant = 'all';
+    state.ledgerNoMatches = !!query && !matchingIds.length;
+    if (state.ledgerNoMatches) {
+      state.history = { items: [], hasMore: false, nextOffset: null, loading: false };
+      state.historyFilters = {};
+      render();
+      return;
+    }
+    var filters = {};
+    if (matchingIds.length) filters.participant_ids = matchingIds.join(',');
+    if (state.ledgerDateFilter) filters.day = state.ledgerDateFilter;
+    if (state.ledgerMassFilter) filters.mass_session = state.ledgerMassFilter;
+    loadHistory(0, false, filters);
+  }
+
+  function loadMy(offset, append) {
+    state.mine.loading = true;
+    render();
+    return api('my_attendance', { params: { offset: offset } }).then(function (data) {
+      var items = (data && data.items) || [];
+      state.mine.items = append ? state.mine.items.concat(items) : items;
+      state.mine.hasMore = !!(data && data.hasMore);
+      state.mine.nextOffset = data ? data.nextOffset : null;
+    }, function (error) {
+      showToast(error.message || MESSAGES.request_failed, true);
+    }).then(function () {
+      state.mine.loading = false;
+      render();
+    });
+  }
+
+  function loadMyStats() {
+    state.mineStats.loading = true;
+    state.mineStats.error = null;
+    render();
+    return api('my_attendance_stats').then(function (data) {
+      state.mineStats.data = data && data.stats || null;
+    }, function (error) {
+      state.mineStats.error = error.message || MESSAGES.request_failed;
+    }).then(function () {
+      state.mineStats.loading = false;
+      render();
+    });
+  }
+
+  function refresh() {
+    if (!state.user) return Promise.resolve();
+    if (state.user.role === 'supervisor') {
+      return Promise.all([loadRoster(), loadHistory(0, false), loadAnomalies(), loadMassGroupAssignments()]);
+    }
+    var jobs = [loadMy(0, false)];
+    if (state.participantTab === 'stats' || state.mineStats.data) jobs.push(loadMyStats());
+    return Promise.all(jobs);
+  }
+
+  function loadMassGroupAssignments() {
+    return api('mass_group_assignments').then(function (data) {
+      var overrides = {};
+      (data && data.assignments || []).forEach(function (entry) {
+        if (isWeekendAssignment(entry.day, entry.mass_session) && /^[A-H]$/.test(entry.group_code || '')) {
+          overrides[entry.day + '|' + entry.mass_session] = entry.group_code;
+        }
+      });
+      state.groupAssignmentOverrides = overrides;
+      state.groupAssignmentError = null;
+      render();
+    }, function (error) {
+      state.groupAssignmentError = error.message || MESSAGES.request_failed;
+      render();
+    });
+  }
+
+  function saveMassGroupAssignment(day, sessionId, groupCode) {
+    var key = day + '|' + sessionId;
+    var hadPrevious = Object.prototype.hasOwnProperty.call(state.groupAssignmentOverrides, key);
+    var previous = state.groupAssignmentOverrides[key];
+    state.groupAssignmentOverrides[key] = groupCode;
+    state.pendingGroupAssignment = key;
+    state.groupAssignmentError = null;
+    if (demoEnabled()) writeGroupAssignmentOverrides(state.groupAssignmentOverrides);
+    render();
+    return api('save_mass_group_assignment', { method: 'POST', body: { day: day, mass_session: sessionId, group_code: groupCode } }).then(function () {
+      state.pendingGroupAssignment = '';
+      state.groupAssignmentError = null;
+      if (demoEnabled()) writeGroupAssignmentOverrides(state.groupAssignmentOverrides);
+      render();
+    }, function (error) {
+      if (hadPrevious) state.groupAssignmentOverrides[key] = previous;
+      else delete state.groupAssignmentOverrides[key];
+      state.pendingGroupAssignment = '';
+      state.groupAssignmentError = error.message || MESSAGES.request_failed;
+      render();
+      showToast(state.groupAssignmentError, true);
+    });
+  }
+
+  function saveAcolyteGroup(participantId, groupCode) {
+    var member = (state.roster && state.roster.participants || []).find(function (entry) { return entry.id === participantId; });
+    if (!member || state.pendingGroupMember) return Promise.resolve();
+    var previous = member.group_code || '';
+    member.group_code = groupCode;
+    state.pendingGroupMember = participantId;
+    state.groupMemberError = null;
+    render();
+    return api('save_acolyte_group', { method: 'POST', body: { participant_id: participantId, group_code: groupCode } }).then(function (data) {
+      if (data && data.participant) member.group_code = data.participant.group_code || '';
+      state.pendingGroupMember = '';
+      state.groupMemberError = null;
+      render();
+    }, function (error) {
+      member.group_code = previous;
+      state.pendingGroupMember = '';
+      state.groupMemberError = error.message || MESSAGES.request_failed;
+      render();
+      showToast(state.groupMemberError, true);
+    });
+  }
+
+  function openMassDetail(day, sessionId) {
+    state.massDetail = { day: day, sessionId: sessionId, items: [], loading: true, error: null, hasMore: false, nextOffset: null };
+    state.historyParticipant = 'all';
+    render();
+    return api('history', { params: { offset: 0, day: day, mass_session: sessionId } }).then(function (data) {
+      if (!state.massDetail || state.massDetail.day !== day || state.massDetail.sessionId !== sessionId) return;
+      state.massDetail.items = (data && data.items) || [];
+      state.massDetail.loading = false;
+      state.massDetail.hasMore = !!(data && data.hasMore);
+      state.massDetail.nextOffset = data ? data.nextOffset : null;
+      render();
+    }, function (error) {
+      if (!state.massDetail || state.massDetail.day !== day || state.massDetail.sessionId !== sessionId) return;
+      state.massDetail.loading = false;
+      state.massDetail.error = error.message || MESSAGES.request_failed;
+      render();
+    });
+  }
+
+  function loadMoreMassDetail() {
+    var detail = state.massDetail;
+    if (!detail || detail.loading || detail.nextOffset === null) return;
+    detail.loading = true;
+    render();
+    api('history', { params: { offset: detail.nextOffset, day: detail.day, mass_session: detail.sessionId } }).then(function (data) {
+      if (state.massDetail !== detail) return;
+      detail.items = detail.items.concat((data && data.items) || []);
+      detail.hasMore = !!(data && data.hasMore);
+      detail.nextOffset = data ? data.nextOffset : null;
+      detail.loading = false;
+      render();
+    }, function (error) {
+      if (state.massDetail !== detail) return;
+      detail.loading = false;
+      detail.error = error.message || MESSAGES.request_failed;
+      render();
+    });
+  }
+
+  function punch(participantId, type, massSession) {
+    if (state.pendingPunch) return;
+    state.pendingPunch = participantId + ':' + type;
+    render();
+    api('punch', { method: 'POST', body: { participant_id: participantId, type: type, mass_session: massSession || activeMassSession().id } })
+      .then(function () {
+        if(type==='in'&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){state.sparkleId=participantId;setTimeout(function(){state.sparkleId=null;render()},1450)}
+        showToast(type === 'in' ? 'Punched in. The ledger is updated.' : 'Punched out. The ledger is updated.', false);
+        return Promise.all([loadRoster(), loadAnomalies()]).then(function () {
+          if (state.massDetail) return openMassDetail(state.massDetail.day, state.massDetail.sessionId);
+        });
+      })
+      .catch(function (error) {
+        var detail = error.detail || {};
+        var message = error.message || MESSAGES.request_failed;
+        if (detail.open_day) {
+          message = 'This acolyte still has an open session from ' + formatDay(detail.open_day)
+            + (detail.stale
+              ? ' — the sign-out is missing. Resolve it in Needs attention first.'
+              : ' — close that session before signing in again.');
+        }
+        showToast(message, true);
+        return Promise.all([loadRoster(), loadAnomalies()]).then(function () {
+          if (state.massDetail) return openMassDetail(state.massDetail.day, state.massDetail.sessionId);
+        });
+      })
+      .then(function () {
+        state.pendingPunch = null;
+        render();
+      });
+  }
+
+  // --- corrections ---
+
+  function resolveSession(recordId, punchOut, note) {
+    return api('resolve_punch', {
+      method: 'POST',
+      body: { record_id: recordId, punch_out: punchOut, note: note }
+    }).then(function (data) {
+      state.resolveFor = null;
+      state.resolveOut = '';
+      state.resolveNote = '';
+      showToast('Sign-out corrected and recorded with your note.', false);
+      return Promise.all([loadRoster(), loadHistory(0, false), loadAnomalies()]);
+    }).catch(function (error) {
+      showToast(error.message || MESSAGES.request_failed, true);
+    });
+  }
+
+  function runCutoff(silent) {
+    if (state.cutoffRunning) return;
+    state.cutoffRunning = true;
+    render();
+    api('cutoff', { method: 'POST' }).then(function (data) {
+      state.cutoffRunning = false;
+      var closed = data && typeof data.closed === 'number' ? data.closed : 0;
+      if (!silent) {
+        var message = closed === 0
+          ? 'No sessions have passed the two-hour sign-out limit.'
+          : 'Automatically signed out ' + closed + ' session' + (closed === 1 ? '' : 's') + ' at the two-hour mark.';
+        showToast(message, false);
+      }
+      return Promise.all([loadRoster(), loadHistory(0, false), loadAnomalies()]);
+    }).catch(function (error) {
+      state.cutoffRunning = false;
+      state.cutoffFailedThisVisit = true;
+      showToast(error.message || MESSAGES.request_failed, true);
+      refresh();
+    });
+  }
+
+  // Catch up stale sessions if the scheduled database job or demo timer was
+  // delayed. The database cron remains the source of automatic closure.
+  function maybeAutoCutoff() {
+    if (!state.user || state.user.role !== 'supervisor') return;
+    if (state.cutoffRunning) return;
+    if (state.cutoffFailedThisVisit) return;
+    if (state.anomalies && state.anomalies.auto_cutoff === false) return;
+    var stale = (state.anomalies && state.anomalies.open_sessions || []).filter(function (entry) {
+      return entry.stale;
+    });
+    if (!stale.length) return;
+    runCutoff(true);
+  }
+
+  // --- views ---
+
+  function isLocalPreview() {
+    var host = window.location.hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0' || new URLSearchParams(window.location.search).get('demo') === '1';
+  }
+
+  function renderDemoBox() {
+    if (!isLocalPreview()) return '';
+    return '<div class="demo-box demo-banner">'
+      + '<h4>Preview mode · sample data stays in this browser</h4>'
+      + '<p>Supervisor: <code>supervisor</code> / <code>supervisor123</code></p>'
+      + '<p>Acolytes: <code>budi</code>, <code>siti</code>, <code>rina</code> / <code>participant123</code></p>'
+      + '<button type="button" class="fill" data-action="fill-demo" data-username="supervisor" data-password="supervisor123">Fill supervisor</button>'
+      + '<button type="button" class="fill" data-action="fill-demo" data-username="budi" data-password="participant123">Fill acolyte</button>'
+      + '</div>';
+  }
+
+  function renderAuth() {
+    var registering = state.authMode === 'register';
+    var fields = '';
+    if (registering) {
+      fields += '<div class="form-group"><label for="displayName">Display name</label>'
+        + '<input id="displayName" name="displayName" maxlength="64" autocomplete="name" placeholder="e.g. Budi Santoso" value="' + esc(state.form.displayName) + '"></div>';
+    }
+    fields += '<div class="form-group"><label for="username">Username</label>'
+      + '<input id="username" name="username" maxlength="32" autocomplete="username" placeholder="username" value="' + esc(state.form.username) + '"></div>';
+    fields += '<div class="form-group"><label for="password">Password</label>'
+      + '<input id="password" name="password" type="password" maxlength="200" autocomplete="' + (registering ? 'new-password' : 'current-password') + '" placeholder="' + (registering ? 'At least 8 characters' : 'Your password') + '" value="' + esc(state.form.password) + '"></div>';
+    if (registering) {
+      fields += '<div class="role-grid">'
+        + '<button type="button" class="role-option' + (state.form.role === 'participant' ? ' active' : '') + '" data-action="pick-role" data-role="participant">'
+        + '<strong>Acolyte</strong><span>My attendance is tracked for me</span></button>'
+        + '<button type="button" class="role-option' + (state.form.role === 'supervisor' ? ' active' : '') + '" data-action="pick-role" data-role="supervisor">'
+        + '<strong>Supervisor</strong><span>I punch in and out for acolytes</span></button>'
+        + '</div>';
+    }
+
+    return '<div class="auth-wrap">'
+      + '<div class="logo"><div class="logo-icon"><svg viewBox="0 0 44 44" role="img" aria-label="Gable roof and scallop shell"><path d="M5 37V19L22 6l17 13v18H5Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 31c0-5 3.5-9 8-9s8 4 8 9H14Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.8"/><path d="M22 22v8m-4.4-6.6 2.6 6.6m6.2-6.6L23.8 30m-12.5 1h21.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M5 37h34" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></div><div><h1>RollCall</h1><p class="subtle">Misdinar St. Rafael · Paroki Kelapa Gading</p></div></div>'
+      + '<div class="card auth-card">'
+      + '<div class="tabs" role="tablist">'
+      + '<button type="button" class="tab' + (registering ? '' : ' active') + (state.tabRipple&&state.tabRipple.mode==='login'?' has-ripple':'') + '" data-action="switch-mode" data-mode="login" role="tab" aria-selected="' + (!registering) + '" style="--ripple-x:' + (state.tabRipple&&state.tabRipple.mode==='login'?state.tabRipple.x:50) + '%;--ripple-y:' + (state.tabRipple&&state.tabRipple.mode==='login'?state.tabRipple.y:50) + '%"><span class="tab-label">Sign in</span></button>'
+      + '<button type="button" class="tab' + (registering ? ' active' : '') + (state.tabRipple&&state.tabRipple.mode==='register'?' has-ripple':'') + '" data-action="switch-mode" data-mode="register" role="tab" aria-selected="' + registering + '" style="--ripple-x:' + (state.tabRipple&&state.tabRipple.mode==='register'?state.tabRipple.x:50) + '%;--ripple-y:' + (state.tabRipple&&state.tabRipple.mode==='register'?state.tabRipple.y:50) + '%"><span class="tab-label">Create account</span></button>'
+      + '</div>'
+      + '<div class="card-body">'
+      + (state.error ? '<div class="alert alert-error" role="alert">' + esc(state.error) + '</div>' : '')
+      + '<form data-form="' + (registering ? 'register' : 'login') + '" novalidate>' + fields
+      + '<button type="submit" class="btn btn-primary btn-full"' + (state.submitting ? ' disabled' : '') + '>'
+      + (state.submitting ? 'One moment…' : registering ? 'Create account' : 'Sign in') + '</button>'
+      + '</form>'
+      + renderDemoBox()
+      + '</div></div><footer class="app-footer">Paroki Kelapa Gading · sejak 1986</footer></div>';
+  }
+
+  function defaultOutValue(target) {
+    var day = (target && target.day) || utcDayKey();
+    var dayEnd = new Date(day + 'T23:59');
+    if (isNaN(dayEnd.getTime())) return '';
+    // The end of that day, but never in the future: the server refuses a
+    // sign-out that has not happened yet.
+    var stamp = Math.min(dayEnd.getTime(), Date.now());
+    var started = target ? Date.parse(target.punch_in) : NaN;
+    if (!isNaN(started) && stamp <= started) {
+      // The day has not ended yet, so the best guess is an hour after the
+      // sign-in, capped at the current time.
+      stamp = Math.min(started + 60 * 60 * 1000, Date.now());
+      if (stamp <= started) return '';
+    }
+    var date = new Date(stamp);
+    var pad = function (n) { return String(n).padStart(2, '0'); };
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+      + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+  }
+
+  // The open session the correction form is working on.
+  function resolveTarget() {
+    var sessions = (state.anomalies && state.anomalies.open_sessions) || [];
+    for (var i = 0; i < sessions.length; i += 1) {
+      if (sessions[i].id === state.resolveFor) return sessions[i];
+    }
+    return null;
+  }
+
+  function renderResolveForm(target) {
+    if (!target) return '';
+    return '<div class="resolve-form">'
+      + '<p class="resolve-context">Signed in ' + esc(formatDay(target.day)) + ' at ' + esc(formatTime(target.punch_in))
+      + (target.mass_session ? ' · ' + esc(massSessionLabel(target.mass_session, target.day)) : '')
+      + (typeof target.age_hours === 'number' ? ' · open for ' + Math.round(target.age_hours) + 'h' : '') + '</p>'
+      + '<div class="grid">'
+      + '<div><label for="resolveOut">Corrected sign-out</label>'
+      + '<input id="resolveOut" type="datetime-local" value="' + esc(state.resolveOut || defaultOutValue(target)) + '"></div>'
+      + '<div><label for="resolveNote">Audit note (required)</label>'
+      + '<textarea id="resolveNote" maxlength="280" placeholder="Why is this the right sign-out time?">' + esc(state.resolveNote) + '</textarea></div>'
+      + '</div>'
+      + '<div class="resolve-actions">'
+      + '<button type="button" class="btn btn-primary btn-sm" data-action="resolve-save" data-id="' + esc(target.id) + '">Save correction</button>'
+      + '<button type="button" class="btn btn-ghost btn-sm" data-action="resolve-cancel">Cancel</button>'
+      + '</div></div>';
+  }
+
+  function renderAttentionPanel() {
+    var anomalies = state.anomalies;
+    if (!anomalies) {
+      return '<div class="card attention"><h2>Needs attention</h2>'
+        + '<p class="attention-lead">Checking the ledger for missing sign-outs and accidental taps…</p></div>';
+    }
+    if (anomalies.error) {
+      // The integrity check itself failed: saying "all clear" here would be a
+      // lie about a ledger nobody has checked.
+      return '<div class="card attention"><h2>Needs attention</h2>'
+        + '<p class="attention-lead">The ledger could not be checked for missing sign-outs and accidental taps.</p>'
+        + '<div class="alert alert-error" role="alert">' + esc(anomalies.error) + '</div>'
+        + '<div class="resolve-actions">'
+        + '<button type="button" class="btn btn-ghost btn-sm" data-action="reload-anomalies">Check again</button>'
+        + '</div></div>';
+    }
+    var openSessions = anomalies.open_sessions || [];
+    if (state.massDetail) {
+      var allowedMembers = state.roster && state.roster.participants.filter(function (member) { return member.group_code === groupForMass(state.massDetail.day, state.massDetail.sessionId); });
+      var allowedIds = (allowedMembers || []).map(function (member) { return member.id; });
+      openSessions = openSessions.filter(function (entry) { return entry.day === state.massDetail.day && entry.mass_session === state.massDetail.sessionId && allowedIds.indexOf(entry.participant_id) >= 0; });
+    }
+    var missing = openSessions.filter(function (entry) { return entry.stale; });
+    var attentionOpen = openSessions.filter(function (entry) {
+      return entry.stale || entry.duplicate_open;
+    });
+    var duplicateOpen = openSessions.filter(function (entry) { return entry.duplicate_open; });
+    var taps = anomalies.short_sessions || [];
+    if (state.massDetail) taps = taps.filter(function (entry) { return entry.day === state.massDetail.day && entry.mass_session === state.massDetail.sessionId && allowedIds.indexOf(entry.participant_id) >= 0; });
+
+    var items = '';
+    attentionOpen.forEach(function (entry) {
+      var resolving = state.resolveFor === entry.id;
+      var isMissing = entry.stale;
+      items += '<div class="attention-item">'
+        + '<div class="who-cell"><div class="avatar">' + esc(initials(entry.display_name)) + '</div>'
+        + '<div><div class="roster-name">' + esc(entry.display_name) + '</div>'
+        + '<div class="roster-meta">Signed in ' + esc(formatDay(entry.day)) + ' at ' + esc(formatTime(entry.punch_in))
+        + (entry.mass_session ? ' · ' + esc(massSessionLabel(entry.mass_session, entry.day)) : '')
+        + ' · open for ' + Math.round(entry.age_hours) + 'h</div></div></div>'
+        + '<div class="punch-group">'
+        + (isMissing ? '<span class="flag flag-missing">Missing sign-out</span>' : '')
+        + (entry.duplicate_open ? '<span class="flag flag-duplicate">Duplicate open session</span>' : '')
+        + (resolving
+          ? '<button type="button" class="btn btn-ghost btn-sm" data-action="resolve-cancel">Cancel</button>'
+          : '<button type="button" class="btn btn-primary btn-sm" data-action="resolve-open" data-id="' + esc(entry.id) + '">Resolve</button>')
+        + '</div></div>';
+    });
+    taps.forEach(function (entry) {
+      items += '<div class="attention-item">'
+        + '<div class="who-cell"><div class="avatar">' + esc(initials(entry.display_name)) + '</div>'
+        + '<div><div class="roster-name">' + esc(entry.display_name) + '</div>'
+        + '<div class="roster-meta">' + esc(formatDay(entry.day)) + ' · ' + esc(formatTime(entry.punch_in))
+        + (entry.mass_session ? ' · ' + esc(massSessionLabel(entry.mass_session, entry.day)) : '')
+        + ' → ' + esc(formatTime(entry.punch_out)) + ' · ' + entry.minutes + 'm</div></div></div>'
+        + '<div class="punch-group"><span class="flag flag-tap">Possible accidental tap</span></div></div>';
+    });
+
+    var form = '';
+    if (state.resolveFor) {
+      form = renderResolveForm(resolveTarget());
+    }
+
+    var body = (attentionOpen.length || taps.length)
+      ? '<div class="attention-list">' + items + '</div>' + form
+      : '<div class="all-clear" role="status"><span class="all-clear-icon" aria-hidden="true">✓</span><span><strong>'
+        + (state.language === 'id' ? 'Semua aman' : 'All clear') + '</strong><small>'
+        + (state.language === 'id' ? 'Semua sesi sudah ditutup dan tidak ada ketukan tidak sengaja.' : 'All sessions are closed, with no accidental taps.')
+        + '</small></span></div>';
+
+    var summary = (missing.length || duplicateOpen.length || taps.length)
+      ? (missing.length ? missing.length + ' missing sign-out' + (missing.length === 1 ? '' : 's') : '')
+        + (missing.length && duplicateOpen.length ? ' · ' : '')
+        + (duplicateOpen.length ? duplicateOpen.length + ' duplicate open session' + (duplicateOpen.length === 1 ? '' : 's') : '')
+        + ((missing.length || duplicateOpen.length) && taps.length ? ' · ' : '')
+        + (taps.length ? taps.length + ' possible accidental tap' + (taps.length === 1 ? '' : 's') : '')
+      : '';
+
+    var candidates = cutoffCandidates();
+    var idLanguage = state.language === 'id';
+    var issueCount = missing.length + duplicateOpen.length + taps.length;
+    var autoTitle = idLanguage ? 'Keluar otomatis' : 'Automatic sign-out';
+    var autoCopy = idLanguage
+      ? 'Sesi ditutup 2 jam setelah masuk. Jalankan pemeriksaan sekarang jika perlu.'
+      : 'Sessions close 2 hours after sign-in. Run a check now if needed.';
+    var runLabel = state.cutoffRunning
+      ? (idLanguage ? 'Memproses…' : 'Working…')
+      : (idLanguage ? 'Periksa sekarang' : 'Check now');
+    return '<section class="card attention">'
+      + '<div class="attention-head"><div><p class="attention-kicker">' + (idLanguage ? 'RINGKASAN KOORDINATOR' : 'COORDINATOR SUMMARY') + '</p>'
+      + '<h2>' + (idLanguage ? 'Perlu perhatian' : 'Needs attention') + '</h2></div>'
+      + '<span class="attention-count ' + (issueCount ? 'has-issues' : 'is-clear') + '" aria-label="' + esc(issueCount ? (issueCount + (idLanguage ? ' perhatian' : ' items need attention')) : (idLanguage ? 'Tidak ada masalah' : 'All clear')) + '">' + (issueCount ? issueCount : '✓') + '</span></div>'
+      + '<div class="auto-signout-card"><span class="auto-signout-icon" aria-hidden="true">◷</span>'
+      + '<div class="auto-signout-copy"><h3>' + autoTitle + '</h3><p>' + autoCopy + '</p>'
+      + '<span class="auto-signout-note">' + (candidates
+        ? (idLanguage ? candidates + ' sesi menunggu penutupan' : candidates + ' sessions awaiting closure')
+        : (idLanguage ? 'Pemeriksaan berkala aktif' : 'Automatic checks are active')) + '</span></div>'
+      + '<button type="button" class="btn btn-ghost btn-sm auto-signout-action" data-action="cutoff"' + (state.cutoffRunning ? ' disabled' : '') + '>'
+      + runLabel + (candidates ? ' · ' + candidates : '') + '</button></div>'
+      + (summary ? '<p class="attention-summary">' + esc(summary) + '</p>' : '')
+      + body + '</section>';
+  }
+
+  // Sessions the automatic two-hour sign-out should already have closed.
+  function cutoffCandidates() {
+    var sessions = (state.anomalies && state.anomalies.open_sessions) || [];
+    var count = 0;
+    sessions.forEach(function (entry) {
+      if (!entry.stale) return;
+      count += 1;
+    });
+    return count;
+  }
+
+  function seasonColor() {
+    var palette={ordinary:'var(--season-ordinary)',advent:'var(--season-violet)',christmas:'var(--season-gold)',lent:'var(--season-violet)',easter:'var(--season-gold)',pentecost:'var(--season-red)',rose:'var(--season-rose)'};
+    if(state.season!=='auto')return palette[state.season]||palette.ordinary;
+    var now=new Date(),year=now.getFullYear(),a=year%19,b=Math.floor(year/100),c=year%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),month=Math.floor((h+l-7*m+114)/31),day=((h+l-7*m+114)%31)+1,easter=new Date(year,month-1,day),diff=Math.floor((now-easter)/86400000);
+    if(diff>=0&&diff<=49)return palette.easter;if(diff>=-46&&diff<-7)return palette.lent;if(diff>=50&&diff<=57)return palette.pentecost;
+    if(now.getMonth()===11&&now.getDate()>=1&&now.getDate()<25)return palette.advent;
+    if((now.getMonth()===11&&now.getDate()>=25)||(now.getMonth()===0&&now.getDate()<=6))return palette.christmas;
+    if(diff>=-21&&diff<=-14)return palette.rose;return palette.ordinary;
+  }
+
+  function renderHeader() {
+    var user = state.user || {};
+    var isSupervisor = user.role === 'supervisor';
+    var idLanguage=state.language==='id';
+    var accountName = user.display_name || user.username || '';
+    var accountInitials = initials(accountName) || 'M';
+    return '<header class="app-header"><div class="inner">'
+      + '<div class="header-identity"><div class="brand"><div class="brand-icon"><svg viewBox="0 0 44 44" role="img" aria-label="Gable roof and scallop shell"><path d="M5 37V19L22 6l17 13v18H5Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M14 31c0-5 3.5-9 8-9s8 4 8 9H14Z" fill="currentColor" fill-opacity=".16" stroke="currentColor" stroke-width="1.8"/><path d="M22 22v8m-4.4-6.6 2.6 6.6m6.2-6.6L23.8 30m-12.5 1h21.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M5 37h34" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></div><div>'
+      + '<h1>RollCall</h1><p>Misdinar St. Rafael</p>'
+      + '</div></div></div>'
+      + '<div class="row">'
+      + '<button type="button" class="btn btn-ghost btn-sm header-refresh' + (state.refreshSpinning?' is-spinning':'') + '" data-action="refresh" aria-label="' + (idLanguage?'Muat ulang':'Refresh') + '" title="' + (idLanguage?'Muat ulang':'Refresh') + '"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.6 9A7 7 0 0 1 18 6.5L20 12M4 12l2 5.5A7 7 0 0 0 18.4 15"/></svg></button>'
+      + '<button type="button" class="account-trigger" data-action="account-toggle" aria-label="' + (idLanguage ? 'Akun ' : 'Account ') + esc(accountName) + ' · ' + (isSupervisor ? (idLanguage ? 'Koordinator' : 'Coordinator') : 'Misdinar') + '" aria-expanded="' + state.accountOpen + '">' + profileAvatarMarkup(user.profile_photo, accountInitials, 'account-trigger-avatar', (idLanguage ? 'Foto profil ' : 'Profile picture of ') + accountName) + '</button>'
+      + '</div></div></header>';
+  }
+
+  function renderAccountSettings() {
+    var idLanguage = state.language === 'id';
+    var user = state.user || {};
+    var selected = state.accountTab || 'profile';
+    var profile = state.accountDraft || user;
+    var photo = Object.prototype.hasOwnProperty.call(profile, 'profile_photo') ? profile.profile_photo : user.profile_photo;
+    var role = user.role === 'supervisor' ? (idLanguage ? 'Koordinator' : 'Coordinator') : 'Misdinar';
+    var name = profile.display_name || profile.username || 'Misdinar';
+    var username = profile.username || '';
+    var tabs = [
+      { key: 'profile', label: idLanguage ? 'Profil' : 'Profile', icon: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20v-1.2a7.5 7.5 0 0 1 15 0V20"/></svg>' },
+      { key: 'notifications', label: idLanguage ? 'Notifikasi' : 'Notifications', icon: '<svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>' },
+      { key: 'appearance', label: idLanguage ? 'Tampilan' : 'Appearance', icon: '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h1.2a2.1 2.1 0 0 0 1.6-3.5 1.8 1.8 0 0 1 1.4-3h1.3A3.5 3.5 0 0 0 21 11c0-4.4-4-8-9-8Z"/><circle cx="7.5" cy="11" r=".8"/><circle cx="10" cy="7.5" r=".8"/><circle cx="15" cy="8" r=".8"/></svg>' }
+    ];
+    var nav = tabs.map(function (tab) {
+      return '<button type="button" class="account-nav-item' + (selected === tab.key ? ' is-active' : '') + '" data-action="account-tab" data-tab="' + tab.key + '"' + (selected === tab.key ? ' aria-current="page"' : '') + '><span aria-hidden="true">' + tab.icon + '</span>' + tab.label + '</button>';
+    }).join('');
+    var content = '';
+    if (selected === 'profile') {
+      content = '<div class="account-profile-head">' + profilePhotoPickerMarkup(photo, initials(name) || 'M', name, idLanguage, state.accountSaving) + '<div><h2>' + (idLanguage ? 'Profil' : 'Profile') + '</h2><p>' + (idLanguage ? 'Informasi akun Misdinar St. Rafael.' : 'Your RollCall account details.') + '</p></div></div>'
+        + '<form class="account-profile-form" data-form="account-profile" novalidate><input class="account-photo-input" id="accountPhotoInput" type="file" accept="image/png,image/jpeg,image/webp" aria-label="' + (idLanguage ? 'Pilih foto profil' : 'Choose a profile picture') + '" aria-hidden="true" tabindex="-1" hidden' + (state.accountSaving ? ' disabled' : '') + '><div class="account-fields">'
+        + (state.accountPhotoError ? '<div class="alert alert-error account-profile-feedback" role="alert">' + esc(state.accountPhotoError) + '</div>' : '')
+        + '<label class="account-field"><span>' + (idLanguage ? 'Nama lengkap' : 'Full name') + '</span><input id="accountFullName" name="display_name" type="text" autocomplete="name" maxlength="64" required value="' + esc(name) + '"' + (state.accountSaving ? ' disabled' : '') + '></label>'
+        + '<label class="account-field"><span>' + (idLanguage ? 'Nama pengguna' : 'Username') + '</span><input id="accountUsername" name="username" type="text" autocomplete="username" minlength="3" maxlength="32" pattern="[a-zA-Z0-9_]{3,32}" required value="' + esc(username) + '"' + (state.accountSaving ? ' disabled' : '') + '><small>' + (idLanguage ? '3–32 karakter: huruf, angka, garis bawah.' : '3–32 characters: letters, numbers, underscores.') + '</small></label>'
+        + '<div class="account-field"><span>' + (idLanguage ? 'Peran' : 'Role') + '</span><strong>' + role + '</strong></div>'
+        + '<div class="account-field"><span>' + (idLanguage ? 'Zona waktu' : 'Time zone') + '</span><strong>GMT+7 · Jakarta</strong></div></div>'
+        + (state.accountError ? '<div class="alert alert-error account-profile-feedback" role="alert">' + esc(state.accountError) + '</div>' : '')
+        + (state.accountNotice ? '<div class="alert alert-ok account-profile-feedback" role="status">' + esc(state.accountNotice) + '</div>' : '')
+        + '<div class="account-profile-actions"><button type="submit" class="btn btn-primary"' + (state.accountSaving ? ' disabled' : '') + '>' + (state.accountSaving ? (idLanguage ? 'Menyimpan…' : 'Saving…') : (idLanguage ? 'Simpan perubahan' : 'Save changes')) + '</button></div></form>';
+    } else if (selected === 'notifications') {
+      content = '<div class="account-panel-title"><h2>' + (idLanguage ? 'Notifikasi' : 'Notifications') + '</h2><p>' + (idLanguage ? 'Pemberitahuan aktivitas akun dan pelayanan.' : 'Updates about account activity and serving.') + '</p></div>'
+        + '<div class="account-notice"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span><div><strong>' + (idLanguage ? 'Notifikasi belum diaktifkan' : 'Notifications are not enabled') + '</strong><p>' + (idLanguage ? 'Saat ini RollCall menampilkan pembaruan langsung di dalam aplikasi.' : 'RollCall currently shows updates directly in the app.') + '</p></div></div>';
+    } else {
+      content = '<div class="account-panel-title"><h2>' + (idLanguage ? 'Tampilan' : 'Appearance') + '</h2><p>' + (idLanguage ? 'Sesuaikan RollCall agar nyaman digunakan.' : 'Adjust RollCall to your preference.') + '</p></div>'
+        + '<div class="account-preferences"><div><span>' + (idLanguage ? 'Bahasa' : 'Language') + '</span><button type="button" class="settings-choice" data-action="language">' + (idLanguage ? 'Bahasa Indonesia' : 'English') + '</button></div>'
+        + '<div><span>' + (idLanguage ? 'Tema warna' : 'Color scheme') + '</span><button type="button" class="settings-choice" data-action="theme">' + (state.theme === 'malam' ? 'Malam' : 'Gading') + '</button></div>'
+        + '<div><span>' + (idLanguage ? 'Ukuran huruf' : 'Font size') + '</span><button type="button" class="settings-choice" data-action="text-size">' + (state.largeText ? 'A+' : 'A') + '</button></div>'
+        + '<div><label for="accountSeason">' + (idLanguage ? 'Warna masa liturgi' : 'Liturgical accent') + '</label><select id="accountSeason" class="season-select"><option value="auto"' + (state.season === 'auto' ? ' selected' : '') + '>Auto</option><option value="ordinary"' + (state.season === 'ordinary' ? ' selected' : '') + '>Ordinary Time</option><option value="advent"' + (state.season === 'advent' ? ' selected' : '') + '>Advent</option><option value="christmas"' + (state.season === 'christmas' ? ' selected' : '') + '>Christmas</option><option value="lent"' + (state.season === 'lent' ? ' selected' : '') + '>Lent</option><option value="easter"' + (state.season === 'easter' ? ' selected' : '') + '>Easter</option><option value="pentecost"' + (state.season === 'pentecost' ? ' selected' : '') + '>Pentecost</option><option value="rose"' + (state.season === 'rose' ? ' selected' : '') + '>Gaudete / Laetare</option></select></div></div>';
+    }
+    return '<main class="container account-settings-page" id="account-settings"><div class="account-page-heading"><div><p class="dashboard-eyebrow">' + (idLanguage ? 'AKUN MISDINAR ST. RAFAEL' : 'MISDINAR ST. RAFAEL ACCOUNT') + '</p><h1>' + (idLanguage ? 'Pengaturan akun' : 'Settings') + '</h1><p>' + (idLanguage ? 'Profil Anda dan tampilan RollCall.' : 'Your profile and how RollCall looks.') + '</p></div><button type="button" class="btn btn-ghost btn-sm" data-action="account-close">' + (idLanguage ? 'Kembali ke dashboard' : 'Back to dashboard') + '</button></div>'
+      + '<div class="account-settings-layout"><nav class="account-settings-nav" aria-label="' + (idLanguage ? 'Pengaturan akun' : 'Account settings') + '">' + nav + '</nav><section class="account-settings-card" aria-label="' + tabs.find(function (tab) { return tab.key === selected; }).label + '"><div class="account-tab-content">' + content + '</div></section><button type="button" class="account-signout" data-action="logout">' + (idLanguage ? 'Keluar' : 'Sign out') + '</button></div></main>';
+  }
+
+  function renderStats(participants) {
+    var id=state.language==='id';
+    var inside = 0, done = 0, absent = 0;
+    participants.forEach(function (entry) {
+      var record = entry.today;
+      if (!record) { absent += 1; return; }
+      if (record.punch_out) done += 1; else inside += 1;
+    });
+    var total = participants.length;
+    var dutyPercent = total ? inside / total * 100 : 0;
+    var donePercent = total ? done / total * 100 : 0;
+    var absentPercent = total ? absent / total * 100 : 0;
+    var dutyOffset = 0;
+    var doneOffset = -dutyPercent;
+    var absentOffset = -(dutyPercent + donePercent);
+    var heading = id ? 'Kehadiran hari ini' : 'Today’s attendance';
+    var totalLabel = id ? 'Total Misdinar' : 'Total acolytes';
+    var segments = [
+      { label: id ? 'Sedang bertugas' : 'On duty', value: inside, percent: dutyPercent, offset: dutyOffset, tone: 'ok', icon: '◉' },
+      { label: id ? 'Sudah selesai' : 'Signed out', value: done, percent: donePercent, offset: doneOffset, tone: 'wait', icon: '✓' },
+      { label: id ? 'Belum hadir' : 'Not present', value: absent, percent: absentPercent, offset: absentOffset, tone: 'off', icon: '○' }
+    ];
+    var arc = 'M30 160 A120 120 0 0 1 270 160';
+    var segmentMarkup = segments.map(function (item) {
+      return '<path class="gauge-value ' + item.tone + '" d="' + arc + '" pathLength="100" stroke-dasharray="' + item.percent + ' ' + (100 - item.percent) + '" stroke-dashoffset="' + item.offset + '"/>';
+    }).join('');
+    var legend = segments.map(function (item) {
+      var percent = total ? Math.round(item.value / total * 100) : 0;
+      var copy = '<span data-tab-count="' + item.value + '">' + item.value + '</span> ' + (id ? 'dari' : 'of') + ' ' + total + ' · ' + percent + '%';
+      return '<span class="stats-legend-item ' + item.tone + '"><i aria-hidden="true">' + item.icon + '</i><span><strong>' + item.label + '</strong><small>' + copy + '</small></span></span>';
+    }).join('');
+    var description = segments.map(function (item) { return item.label + ': ' + item.value; }).join(', ') + '. ' + totalLabel + ': ' + total + '.';
+    return '<section class="attendance-gauge-card" role="group" aria-label="' + esc(heading + '. ' + description) + '">'
+      + '<h3>' + heading + '</h3>'
+      + '<svg class="attendance-gauge" viewBox="0 0 300 190" aria-hidden="true" focusable="false">'
+      + '<path class="gauge-track" d="' + arc + '" pathLength="100"/>' + segmentMarkup
+      + '<text class="gauge-number" data-tab-count="' + total + '" x="150" y="129" text-anchor="middle">' + total + '</text>'
+      + '<text class="gauge-percent" x="150" y="151" text-anchor="middle">' + totalLabel + '</text></svg>'
+      + '<div class="stats-legend" aria-label="' + (id ? 'Rincian kehadiran' : 'Attendance breakdown') + '">' + legend + '</div>'
+      + '<span class="sr-only">' + esc(description) + '</span></section>';
+  }
+
+  function renderRosterItem(entry) {
+    var idLanguage=state.language==='id';
+    var record = entry.today;
+    var open = openSessionFor(entry.id);
+    var busy = state.pendingPunch;
+    var status = '';
+    var buttons = '';
+    var session = activeMassSession();
+    var sessionDay = (state.roster && state.roster.day) || utcDayKey();
+    var sessionStart = Date.parse(sessionDay + 'T' + session.time + ':00+07:00');
+    var sessionStarted = Date.now() >= sessionStart;
+    var isLate = !!(record && Date.parse(record.punch_in) > sessionStart);
+
+    if (record && isMissingSignOut(record)) {
+      // The session ran past the threshold: its duration is not counted live.
+      status = '<span class="flag flag-missing">Missing sign-out</span>';
+      buttons = '<button type="button" class="btn btn-sm btn-primary" data-action="resolve-open" data-id="' + esc(record.id) + '">Resolve</button>';
+    } else if (record && !record.punch_out) {
+      status = '<span class="status status-inside">' + (idLanguage?'Bertugas sejak ':'On duty since ') + esc(formatTime(record.punch_in)) + '</span>';
+      if (isLate) status += '<span class="flag flag-late">' + (idLanguage?'Terlambat':'Late') + '</span>';
+      buttons = '<button type="button" class="btn btn-sm btn-out" data-action="punch" data-id="' + esc(entry.id) + '" data-type="out"'
+        + (busy ? ' disabled' : '') + '>Punch out</button>';
+    } else if (record) {
+      status = '<span class="status status-done">' + (idLanguage?'Selesai ':'Signed out ') + esc(formatTime(record.punch_out)) + '</span>';
+      if (isLate) status += '<span class="flag flag-late">' + (idLanguage?'Terlambat':'Late') + '</span>';
+    } else if (open && isMissingSignOut(open)) {
+      status = '<span class="flag flag-missing">Missing sign-out · ' + esc(massSessionLabel(open.mass_session, open.day)) + '</span>';
+      buttons = '<button type="button" class="btn btn-sm btn-primary" data-action="resolve-open" data-id="' + esc(open.id) + '">Resolve</button>';
+    } else if (open) {
+      status = '<span class="status status-inside">' + (idLanguage?'Bertugas di ':'On duty at ') + esc(massSessionLabel(open.mass_session, open.day)) + '</span>';
+      buttons = '<button type="button" class="btn btn-sm btn-out" data-action="punch" data-id="' + esc(entry.id) + '" data-type="out"' + (busy ? ' disabled' : '') + '>' + (idLanguage?'Catat pulang':'Punch out') + '</button>';
+    } else {
+      status = '<span class="status status-absent">' + (sessionStarted ? (idLanguage?'Belum hadir':'Not present') : (idLanguage?'Belum mulai':'Not started')) + '</span>';
+      buttons = '<button type="button" class="btn btn-sm btn-in" data-action="punch" data-id="' + esc(entry.id) + '" data-type="in"'
+        + ' data-session="' + esc(session.id) + '"' + (busy ? ' disabled' : '') + '>' + (idLanguage?'Catat hadir':'Punch in') + '</button>';
+    }
+
+    var avatarHash=0; String(entry.username||'').toLowerCase().split('').forEach(function(ch){avatarHash=((avatarHash*31)+ch.charCodeAt(0))|0});
+    var avatarPalette=['jewel-0','jewel-1','jewel-2','jewel-3','jewel-4','jewel-5','jewel-6'];
+    var avatarColor=avatarPalette[Math.abs(avatarHash)%avatarPalette.length];
+    var avatar=profileAvatarMarkup(entry.profile_photo, initials(entry.display_name), 'avatar ' + avatarColor, (idLanguage ? 'Foto profil ' : 'Profile picture of ') + entry.display_name);
+    return '<div class="roster-item' + (state.sparkleId===entry.id?' sparkle':'') + '" data-search="' + esc((entry.display_name + ' ' + entry.username).toLocaleLowerCase()) + '">'
+      + '<div class="who-cell">' + avatar
+      + '<div><div class="roster-name roster-name-with-group"><span>' + esc(entry.display_name) + '</span>' + acolyteGroupChipMarkup(entry,idLanguage) + '</div>'
+      + '<div class="roster-meta">@' + esc(entry.username)
+      + (record ? ' · in ' + esc(formatTime(record.punch_in)) : '')
+      + (record && record.punch_out ? ' → ' + esc(formatTime(record.punch_out)) : '')
+      + (record && !record.punch_out && !isMissingSignOut(record) ? ' · ' + esc(displayDuration(record)) : '')
+      + '</div><div class="roster-account-tags"><span class="site-chip">' + esc(session.site) + '</span>' + (groupForMass(sessionDay, session.id) ? '<span class="mass-group-chip">' + (idLanguage ? 'Kelompok Misa ' : 'Mass group ') + esc(groupForMass(sessionDay, session.id)) + '</span>' : '') + '</div></div></div>'
+      + '<div class="punch-group">' + status + buttons + '</div>'
+      + '</div>';
+  }
+
+  function renderHistoryRows(items, scoped, participantFormat) {
+    if(scoped&&state.user&&state.user.role==='supervisor'&&state.historyParticipant!=='all')items=items.filter(function(item){return item.participant_id===state.historyParticipant});
+    var taps = items.filter(isAccidentalTap);
+    var visible = state.showTaps ? items : items.filter(function (item) {
+      return !isAccidentalTap(item);
+    });
+    var head = '';
+    if (taps.length) {
+      head = '<div class="toggle-row"><span class="muted-note">'
+        + taps.length + ' possible accidental tap' + (taps.length === 1 ? '' : 's') + ' hidden from this ledger</span>'
+        + '<button type="button" class="btn btn-ghost btn-sm" data-action="toggle-taps">'
+        + (state.showTaps ? 'Hide accidental taps' : 'Show accidental taps') + '</button></div>';
+    }
+    if (!visible.length) return head + '<div class="empty">' + (state.ledgerNoMatches || (!scoped && Object.keys(state.historyFilters || {}).length) ? (state.language === 'id' ? 'Tidak ada catatan yang cocok dengan filter.' : 'No attendance records match these filters.') : 'No records yet.') + '</div>';
+    var rows = visible.map(function (item) {
+      var flag = '';
+      if (isMissingSignOut(item)) flag = ' <span class="flag flag-missing">Missing sign-out</span>';
+      else if (isAccidentalTap(item)) flag = ' <span class="flag flag-tap">Possible accidental tap</span>';
+      var person='';if(state.user&&state.user.role==='supervisor'){var match=(state.roster&&state.roster.participants||[]).find(function(p){return p.id===item.participant_id});person='<td><div class="ledger-acolyte">'+(match?acolyteAvatarMarkup(match,state.language==='id'):'')+'<span class="ledger-acolyte-copy"><span>'+(match?esc(match.display_name):'Misdinar')+'</span>'+(match?acolyteGroupChipMarkup(match,state.language==='id'):'')+'</span></div></td>'}
+      var dayLabel = participantFormat ? formatAssignmentDay(item.day) : formatDay(item.day);
+      var allSessions = MASS_SCHEDULE.weekday.concat(MASS_SCHEDULE.saturday, MASS_SCHEDULE.sunday);
+      var matchedSession = allSessions.find(function (session) { return session.id === item.mass_session; });
+      var siteLabel = matchedSession ? (matchedSession.site.toLocaleLowerCase().indexOf('yakobus') >= 0 ? 'Yakobus' : 'P2') : '—';
+      var massTime = matchedSession ? matchedSession.time : '—';
+      return person+'<td>' + esc(dayLabel) + flag + '</td>'
+        + '<td>' + esc(massTime) + '</td><td>' + esc(siteLabel) + '</td>'
+        + '<td>' + esc(formatTime(item.punch_in)) + '</td>'
+        + '<td>' + (item.punch_out ? esc(formatTime(item.punch_out)) : '—') + '</td>'
+        + '<td>' + esc(displayDuration(item)) + '</td></tr>';
+    }).join('');
+    return head + '<div class="table-wrap"><table><thead><tr>'+(state.user&&state.user.role==='supervisor'?'<th scope="col">'+(state.language==='id'?'Misdinar':'Acolyte')+'</th>':'')+'<th scope="col">' + (state.language === 'id' ? 'Hari' : 'Day') + '</th><th scope="col">' + (state.language === 'id' ? 'Waktu Misa' : 'Mass time') + '</th><th scope="col">' + (state.language === 'id' ? 'Lokasi Misa' : 'Mass location') + '</th><th scope="col">' + (state.language === 'id' ? 'Masuk' : 'In') + '</th><th scope="col">' + (state.language === 'id' ? 'Keluar' : 'Out') + '</th><th scope="col">' + (state.language === 'id' ? 'Durasi' : 'Duration') + '</th></tr></thead><tbody>'
+      + rows + '</tbody></table></div>';
+  }
+
+  function renderWeekendGroupSchedule() {
+    var groups = ['A','B','C','D','E','F','G','H'];
+    var counts = {};
+    groups.forEach(function (group) { counts[group] = 0; });
+    WEEKEND_GROUP_ASSIGNMENTS.forEach(function (entry) {
+      var assignedGroup = groupForMass(entry.day, entry.session_id);
+      if (counts[assignedGroup] !== undefined) counts[assignedGroup] += 1;
+    });
+    var idLanguage = state.language === 'id';
+    var groupCounts = groups.map(function (group) {
+      var selected = state.assignmentGroupFilter === group;
+      return '<button type="button" class="group-count' + (selected ? ' is-selected' : '') + '" data-action="assignment-group-filter" data-group="' + group + '" aria-pressed="' + selected + '"><strong>' + (idLanguage?'Kelompok ':'Group ') + group + '</strong><span>' + counts[group] + (idLanguage?' Misa':' Masses') + '</span></button>';
+    }).join('');
+    var allSessions = MASS_SCHEDULE.weekday.concat(MASS_SCHEDULE.saturday, MASS_SCHEDULE.sunday);
+    var months = currentAssignmentMonths().map(function (month) {
+      var key = month.year + '-' + String(month.month + 1).padStart(2, '0');
+      var label = new Intl.DateTimeFormat(idLanguage ? 'id-ID' : 'en-US', { month: 'long', year: 'numeric' }).format(new Date(month.year, month.month, 1));
+      return { key: key, label: label };
+    });
+    var monthLists = months.map(function (month) {
+      var monthEntries = WEEKEND_GROUP_ASSIGNMENTS.filter(function (entry) {
+        return entry.day.indexOf(month.key) === 0 && (!state.assignmentGroupFilter || groupForMass(entry.day, entry.session_id) === state.assignmentGroupFilter);
+      });
+      if (!monthEntries.length) return '';
+      var rows = monthEntries.map(function (entry) {
+        var session = allSessions.find(function (item) { return item.id === entry.session_id; });
+        var group = groupForMass(entry.day, entry.session_id);
+        var assignmentKey = entry.day + '|' + entry.session_id;
+        var saving = state.pendingGroupAssignment === assignmentKey;
+        var label = (idLanguage?'Pilih kelompok untuk ':'Assign group for ') + formatAssignmentDay(entry.day) + ' ' + session.time + ' · ' + session.site;
+        var siteLabel = session.site.indexOf('(P2)') >= 0 ? 'P2' : (session.site.toLocaleLowerCase().indexOf('yakobus') >= 0 ? 'Yakobus' : session.site);
+        var options = groups.map(function (code) { return '<option value="' + code + '"' + (code === group ? ' selected' : '') + '>' + (idLanguage?'Kelompok ':'Group ') + code + '</option>'; }).join('');
+        return '<tr><td class="assignment-date">' + esc(formatAssignmentDay(entry.day)) + '</td><td class="assignment-time">' + esc(session.time) + '</td><td class="assignment-site">' + esc(siteLabel) + '</td><td><div class="assignment-group-cell"><select class="group-assignment-select" data-assignment-day="' + entry.day + '" data-assignment-session="' + entry.session_id + '" aria-label="' + esc(label) + '"' + (saving ? ' disabled' : '') + '>' + options + '</select>' + (saving ? '<span class="assignment-saving">' + (idLanguage?'Menyimpan…':'Saving…') + '</span>' : '') + '<button type="button" class="btn btn-ghost btn-sm mass-ledger-link" data-action="open-mass-detail" data-day="' + entry.day + '" data-session="' + entry.session_id + '" aria-label="' + (idLanguage?'Buka ledger':'Open ledger') + '" title="' + (idLanguage?'Buka ledger':'Open ledger') + '">↗</button></div></td></tr>';
+      }).join('');
+      return '<details class="assignment-month" data-assignment-month="' + month.key + '"' + (state.assignmentMonthOpen === month.key ? ' open' : '') + '><summary>' + month.label + ' · ' + monthEntries.length + (idLanguage?' Misa':' Masses') + '</summary>'
+        + '<div class="table-wrap"><table><thead><tr><th scope="col">' + (idLanguage?'Tanggal':'Date') + '</th><th scope="col">' + (idLanguage?'Waktu':'Time') + '</th><th scope="col">' + (idLanguage?'Lokasi':'Site') + '</th><th scope="col">' + (idLanguage?'Kelompok':'Group') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div></details>';
+    }).join('');
+    return '<section class="card weekend-assignments"><div class="spread"><div><h2 class="section-title">' + (idLanguage?'Penugasan kelompok · ':'Group assignments · ') + months.map(function (month) { return month.label; }).join('–') + '</h2><p class="muted-note">' + (idLanguage?'Pilih kelompok untuk mengubah penugasan demo Misa Sabtu dan Minggu.':'Choose a group to update the demo assignments for Saturday and Sunday Masses.') + '</p></div><span class="assignment-total">' + WEEKEND_GROUP_ASSIGNMENTS.length + (idLanguage?' Misa':' Masses') + '</span></div>'
+      + '<div class="group-counts" aria-label="' + (idLanguage?'Jumlah penugasan per kelompok':'Assignments per group') + '">' + groupCounts + '</div>'
+      + (state.assignmentGroupFilter ? '<p class="assignment-filter-note" role="status">' + (idLanguage ? 'Misa untuk Kelompok ' + state.assignmentGroupFilter + ' · ketuk lagi untuk menghapus filter.' : 'Masses assigned to Group ' + state.assignmentGroupFilter + ' · click it again to clear the filter.') + '</p>' : '')
+      + (state.groupAssignmentError ? '<div class="alert alert-error" role="alert">' + esc(state.groupAssignmentError) + '</div>' : '')
+      + monthLists + '</section>';
+  }
+
+  function renderGroupMembershipManager(participants) {
+    if (!state.roster) return '';
+    var groups = ['A','B','C','D','E','F','G','H'];
+    var counts = {};
+    groups.forEach(function (group) { counts[group] = 0; });
+    participants.forEach(function (member) {
+      if (counts[member.group_code] !== undefined) counts[member.group_code] += 1;
+    });
+    var idLanguage = state.language === 'id';
+    var selectedGroup = groups.indexOf(state.selectedGroup) >= 0 ? state.selectedGroup : 'A';
+    var groupCards = groups.map(function (group) {
+      var selected = group === selectedGroup;
+      return '<button type="button" class="group-selector-card' + (selected ? ' is-selected' : '') + '" data-action="select-group" data-group="' + group + '" aria-pressed="' + selected + '"><span>' + (idLanguage ? 'Kelompok ' : 'Group ') + group + '</span><strong>' + counts[group] + '</strong><small>' + (idLanguage ? 'Misdinar' : 'members') + '</small></button>';
+    }).join('');
+    var members = participants.filter(function (member) { return member.group_code === selectedGroup; });
+    var available = participants.filter(function (member) { return /^[A-H]$/.test(member.group_code || '') && member.group_code !== selectedGroup; }).sort(function (a, b) { return a.display_name.localeCompare(b.display_name); });
+    function memberRow(member, isMember) {
+      var saving = state.pendingGroupMember === member.id;
+      var sourceGroup = member.group_code || '';
+      var targetGroup = isMember ? '' : selectedGroup;
+      var aria = isMember
+        ? (idLanguage ? 'Keluarkan ' + member.display_name + ' dari kelompok ' + selectedGroup : 'Remove ' + member.display_name + ' from group ' + selectedGroup)
+        : (idLanguage ? 'Tambahkan ' + member.display_name + ' ke kelompok ' + selectedGroup : 'Add ' + member.display_name + ' to group ' + selectedGroup);
+      if (isMember) {
+        return '<div class="group-member-row"><div class="who-cell">' + acolyteAvatarMarkup(member,idLanguage) + '<div><div class="roster-name roster-name-with-group"><span>' + esc(member.display_name) + '</span>' + acolyteGroupChipMarkup(member,idLanguage) + '</div><div class="roster-meta">@' + esc(member.username) + '</div></div></div><div class="group-member-control"><button type="button" class="group-member-icon group-member-remove" data-action="change-group-member" data-id="' + esc(member.id) + '" data-group="" aria-label="' + esc(aria) + '" title="' + esc(aria) + '"' + (state.pendingGroupMember ? ' disabled' : '') + '><span aria-hidden="true">−</span></button></div></div>';
+      }
+      var searchText = (member.display_name + ' ' + member.username + ' ' + (sourceGroup ? (idLanguage ? 'Kelompok ' : 'Group ') + sourceGroup : '')).toLocaleLowerCase();
+      return '<div class="group-add-option" role="listitem" data-search="' + esc(searchText) + '"><div class="who-cell">' + acolyteAvatarMarkup(member,idLanguage) + '<div><div class="roster-name roster-name-with-group"><span>' + esc(member.display_name) + '</span>' + acolyteGroupChipMarkup(member,idLanguage) + '</div><div class="roster-meta">@' + esc(member.username) + '</div></div></div><button type="button" class="group-member-icon group-member-add" data-action="change-group-member" data-id="' + esc(member.id) + '" data-group="' + targetGroup + '" aria-label="' + esc(aria) + '" title="' + esc(aria) + '"' + (state.pendingGroupMember ? ' disabled' : '') + '><span aria-hidden="true">' + (saving ? '…' : '+') + '</span></button></div>';
+    }
+    var currentRows = members.map(function (member) { return memberRow(member, true); }).join('');
+    var availableRows = available.map(function (member) { return memberRow(member, false); }).join('');
+    var addLabel = idLanguage ? 'Tambahkan Misdinar' : 'Add Misdinar';
+    return '<section class="card group-membership-manager"><div><h2 class="section-title">' + (idLanguage ? 'Anggota kelompok Misdinar' : 'Misdinar group members') + '</h2><p class="muted-note">' + (idLanguage ? 'Pilih kelompok, lalu tambahkan, pindahkan, atau keluarkan Misdinar. Perubahan langsung tersimpan.' : 'Choose a group, then add, move, or remove Misdinar. Changes save immediately.') + '</p></div>'
+      + '<div class="group-selector-grid" role="group" aria-label="' + (idLanguage ? 'Pilih kelompok' : 'Choose a group') + '">' + groupCards + '</div>'
+      + (state.groupMemberError ? '<div class="alert alert-error" role="alert">' + esc(state.groupMemberError) + '</div>' : '')
+      + '<div class="group-member-columns"><section class="group-current-members"><div class="group-members-heading"><h3>' + (idLanguage ? 'Anggota Kelompok ' : 'Group ') + selectedGroup + ' · ' + members.length + '</h3><div class="group-add-menu-wrap"><button type="button" class="group-member-icon group-add-trigger" data-action="toggle-group-add" aria-label="' + esc(addLabel) + '" title="' + esc(addLabel) + '" aria-expanded="' + !!state.groupAddOpen + '" aria-controls="groupAddMenu"><span aria-hidden="true">+</span></button>'
+      + (state.groupAddOpen ? '<div class="group-add-menu" id="groupAddMenu"><label class="group-add-search-wrap"><span class="sr-only">' + (idLanguage ? 'Cari nama Misdinar' : 'Search Misdinar') + '</span><input class="group-add-search" type="search" placeholder="' + (idLanguage ? 'Cari nama Misdinar…' : 'Search Misdinar…') + '" value="' + esc(state.groupMemberSearch) + '" autocomplete="off"><span aria-hidden="true">⌕</span></label><div class="group-add-list" role="list" aria-label="' + esc(addLabel) + '">' + (availableRows || '<div class="empty">' + (idLanguage ? 'Semua Misdinar sudah berada di kelompok ini.' : 'All Misdinar are already in this group.') + '</div>') + (available.length ? '<div class="group-add-empty-search" hidden>' + (idLanguage ? 'Nama Misdinar tidak ditemukan.' : 'No Misdinar found.') + '</div>' : '') + '</div></div>' : '')
+      + '</div></div>' + (currentRows || '<div class="empty">' + (idLanguage ? 'Kelompok ini belum memiliki anggota.' : 'This group has no members yet.') + '</div>') + '</section></div>'
+      + '</section>';
+  }
+
+  function renderMassDetail() {
+    var detail = state.massDetail;
+    var allSessions = MASS_SCHEDULE.weekday.concat(MASS_SCHEDULE.saturday, MASS_SCHEDULE.sunday);
+    var session = allSessions.find(function (item) { return item.id === detail.sessionId; });
+    var group = groupForMass(detail.day, detail.sessionId);
+    var members = (state.roster && state.roster.participants || []).filter(function (member) { return member.group_code === group; });
+    var memberIds = members.map(function (member) { return member.id; });
+    var records = (detail.items || []).filter(function (record) { return memberIds.indexOf(record.participant_id) >= 0; });
+    var roster = members.map(function (member) {
+      var record = records.find(function (item) { return item.participant_id === member.id; }) || null;
+      return Object.assign({}, member, { today: record });
+    });
+    var onDuty = roster.filter(function (member) { return member.today && !member.today.punch_out; });
+    var signedOut = roster.filter(function (member) { return member.today && member.today.punch_out; });
+    var absent = roster.filter(function (member) { return !member.today; });
+    var idLanguage = state.language === 'id';
+    function rosterSection(title, icon, list) {
+      if (!list.length) return '';
+      return '<section class="roster-group"><h3 class="roster-group-title">' + icon + ' ' + title + ' · ' + list.length + '</h3><div class="roster">' + list.map(function (member) {
+        var record = member.today;
+        var status = record && !record.punch_out
+          ? '<span class="status status-inside">◉ ' + (idLanguage ? 'Sedang bertugas' : 'On duty') + ' · ' + esc(formatTime(record.punch_in)) + '</span>'
+          : record ? '<span class="status status-done">✓ ' + (idLanguage ? 'Selesai' : 'Signed out') + ' · ' + esc(formatTime(record.punch_out)) + '</span>'
+            : '<span class="status status-absent">○ ' + (idLanguage ? 'Belum hadir' : 'Not present') + '</span>';
+        if (record && isMissingSignOut(record)) status = '<span class="flag flag-missing">Missing sign-out</span>';
+        var sessionActions = '';
+        if (detail.day === jakartaDayKey()) {
+          if (!record) sessionActions = '<button type="button" class="btn btn-sm btn-in" data-action="punch" data-id="' + esc(member.id) + '" data-type="in" data-session="' + esc(detail.sessionId) + '">' + (idLanguage ? 'Catat hadir' : 'Punch in') + '</button>';
+          else if (!record.punch_out && !isMissingSignOut(record)) sessionActions = '<button type="button" class="btn btn-sm btn-out" data-action="punch" data-id="' + esc(member.id) + '" data-type="out">' + (idLanguage ? 'Catat pulang' : 'Punch out') + '</button>';
+        }
+        return '<div class="roster-item"><div class="who-cell">' + acolyteAvatarMarkup(member,idLanguage) + '<div><div class="roster-name roster-name-with-group"><span>' + esc(member.display_name) + '</span>' + acolyteGroupChipMarkup(member,idLanguage) + '</div><div class="roster-meta">@' + esc(member.username) + (record ? ' · ' + esc(formatTime(record.punch_in)) + (record.punch_out ? ' → ' + esc(formatTime(record.punch_out)) : '') : '') + '</div><div class="roster-account-tags"><span class="site-chip">' + esc(session.site) + '</span><span class="mass-group-chip">' + (idLanguage ? 'Kelompok Misa ' : 'Mass group ') + esc(group) + '</span></div></div></div><div class="punch-group">' + status + (record && isLateRecord(record, detail.day, session) ? '<span class="flag flag-late">' + (idLanguage ? 'Terlambat' : 'Late') + '</span>' : '') + sessionActions + '</div></div>';
+      }).join('') + '</div></section>';
+    }
+    var groups = rosterSection(idLanguage ? 'Sedang bertugas' : 'On duty', '◉', onDuty)
+      + rosterSection(idLanguage ? 'Sudah selesai' : 'Signed out', '✓', signedOut)
+      + rosterSection(idLanguage ? 'Belum hadir' : 'Not present', '○', absent);
+    return '<main class="container mass-detail-page">'
+      + renderAttentionPanel()
+      + renderStats(roster)
+      + '<section class="card"><div class="spread roster-head"><div><h2 class="section-title">' + (idLanguage ? 'Ledger Misa' : 'Mass ledger') + ' · ' + esc(formatDay(detail.day)) + '</h2><p class="muted-note">' + esc('Misa ' + (session ? session.time : '') + ' · ' + (session ? session.site : '') + ' · ' + groupLabel(group)) + '</p></div><button type="button" class="btn btn-ghost btn-sm" data-action="close-mass-detail">' + (idLanguage ? 'Kembali ke jadwal' : 'Back to schedule') + '</button></div>'
+      + '<div class="mass-detail-summary"><span>' + (idLanguage ? 'Anggota kelompok' : 'Group members') + '</span><strong>' + members.length + '</strong></div>'
+      + (!members.length ? '<div class="empty">' + (idLanguage ? 'Belum ada akun Misdinar yang terdaftar di kelompok ini.' : 'No Misdinar accounts are assigned to this group yet.') + '</div>' : '<div class="roster-groups">' + groups + '</div>')
+      + '</section><section class="card"><h2 class="section-title">' + (idLanguage ? 'Ledger kehadiran Misa' : 'Mass attendance ledger') + '</h2>'
+      + '<label for="ledgerFilter" class="sr-only">' + (idLanguage ? 'Filter ledger berdasarkan Misdinar' : 'Filter ledger by Misdinar') + '</label><select id="ledgerFilter" class="ledger-filter" aria-label="' + (idLanguage ? 'Filter ledger berdasarkan Misdinar' : 'Filter ledger by Misdinar') + '"><option value="all">' + (idLanguage ? 'Semua Misdinar' : 'All Misdinar') + '</option>' + members.map(function (member) { return '<option value="' + esc(member.id) + '"' + (state.historyParticipant === member.id ? ' selected' : '') + '>' + esc(member.display_name) + '</option>'; }).join('') + '</select>'
+      + (detail.loading ? '<div class="loading"><div class="spinner"></div>' + (idLanguage ? 'Memuat ledger Misa…' : 'Loading Mass ledger…') + '</div>' : '')
+      + (detail.error ? '<div class="alert alert-error" role="alert">' + esc(detail.error) + '</div>' : '')
+      + (!detail.loading && !detail.error ? renderHistoryRows(records, true) : '')
+      + (detail.hasMore ? '<div class="center load-more"><button type="button" class="btn btn-ghost btn-sm" data-action="load-more-mass-detail"' + (detail.loading ? ' disabled' : '') + '>' + (detail.loading ? (idLanguage ? 'Memuat…' : 'Loading…') : (idLanguage ? 'Muat lebih banyak' : 'Load more')) + '</button></div>' : '')
+      + '</section></main>';
+  }
+
+  function isLateRecord(record, day, session) {
+    var start = Date.parse(day + 'T' + session.time + ':00+07:00');
+    return !isNaN(start) && Date.parse(record.punch_in) > start;
+  }
+
+  function renderSupervisorRoster(roster) {
+    var idLanguage = state.language === 'id';
+    if (!roster) return '';
+    var rosterQuery = state.rosterSearch.trim().toLocaleLowerCase();
+    var visibleParticipants = roster.participants.filter(function (p) {
+      return !rosterQuery || (p.display_name + ' ' + p.username).toLocaleLowerCase().indexOf(rosterQuery) >= 0;
+    });
+    var onDuty = visibleParticipants.filter(function (p) { return p.today && !p.today.punch_out; });
+    var signedOut = visibleParticipants.filter(function (p) { return p.today && p.today.punch_out; });
+    var notPresent = visibleParticipants.filter(function (p) { return !p.today; });
+    var groups = '';
+    if (onDuty.length) groups += '<section class="roster-group"><h3 class="roster-group-title" data-roster-title="' + (idLanguage ? '◉ Sedang bertugas' : '◉ On duty') + '">◉ ' + (idLanguage ? 'Sedang bertugas' : 'On duty') + ' · ' + onDuty.length + '</h3><div class="roster">' + onDuty.map(renderRosterItem).join('') + '</div></section>';
+    if (signedOut.length) groups += '<section class="roster-group"><h3 class="roster-group-title" data-roster-title="' + (idLanguage ? '✓ Sudah selesai' : '✓ Signed out') + '">✓ ' + (idLanguage ? 'Sudah selesai' : 'Signed out') + ' · ' + signedOut.length + '</h3><div class="roster">' + signedOut.map(renderRosterItem).join('') + '</div></section>';
+    if (notPresent.length) groups += '<section class="roster-group"><h3 class="roster-group-title" data-roster-title="' + (idLanguage ? '○ Belum hadir' : '○ Not present') + '">○ ' + (idLanguage ? 'Belum hadir' : 'Not present') + ' · ' + notPresent.length + '</h3><div class="roster">' + notPresent.map(renderRosterItem).join('') + '</div></section>';
+    var sessions = massSessionsFor(roster.day);
+    var selectedSession = activeMassSession();
+    return '<section class="card dashboard-card"><div class="spread roster-head"><div><h2 class="section-title section-title-compact">' + (idLanguage ? 'Daftar Misdinar hari ini' : 'Today&rsquo;s roster') + '</h2><p class="muted-note">' + esc(formatDay(roster.day)) + '</p></div></div>'
+      + '<div class="mass-schedule"><label for="massSessionSelect">' + (idLanguage ? 'Jadwal Misa hari ini' : 'Today’s Mass schedule') + '</label>'
+      + '<select id="massSessionSelect" class="mass-session-select">' + sessions.map(function (session) { return '<option value="' + esc(session.id) + '"' + (session.id === selectedSession.id ? ' selected' : '') + '>' + esc(massSessionDisplay(session, roster.day)) + '</option>'; }).join('') + '</select>'
+      + '<span class="mass-session-note">' + (idLanguage ? 'Roster dan absensi mengikuti sesi yang dipilih.' : 'Roster and attendance follow the selected session.') + '</span></div>'
+      + '<label class="roster-search"><span class="sr-only">' + (idLanguage ? 'Cari nama atau username Misdinar' : 'Search Misdinar name or username') + '</span><span class="roster-search-icon" aria-hidden="true">⌕</span><input type="search" data-roster-search aria-label="' + (idLanguage ? 'Cari nama atau username Misdinar' : 'Search Misdinar name or username') + '" placeholder="' + (idLanguage ? 'Cari Misdinar…' : 'Search Misdinar…') + '" value="' + esc(state.rosterSearch) + '" autocomplete="off"></label>'
+      + (groups ? '<div class="roster-groups">' + groups + '</div>' : '')
+      + (!roster.participants.length ? '<div class="empty">' + (idLanguage ? 'Belum ada Misdinar terdaftar untuk Misa ini.' : 'No Misdinar registered for this Mass yet.') + '</div>' : '<div class="empty roster-search-empty"' + (visibleParticipants.length ? ' hidden' : '') + '>' + (idLanguage ? 'Misdinar tidak ditemukan.' : 'No Misdinar found.') + '</div>')
+      + '</section>';
+  }
+
+  function renderSupervisorLedger(roster) {
+    var idLanguage = state.language === 'id';
+    var allSessions = MASS_SCHEDULE.weekday.concat(MASS_SCHEDULE.saturday, MASS_SCHEDULE.sunday);
+    var sessionsById = {};
+    allSessions.forEach(function (session) { sessionsById[session.id] = session; });
+    var massOptions = Object.keys(sessionsById).map(function (sessionId) {
+      var session = sessionsById[sessionId];
+      var site = session.site.toLocaleLowerCase().indexOf('yakobus') >= 0 ? 'Yakobus' : 'P2';
+      return '<option value="' + esc(session.id) + '"' + (state.ledgerMassFilter === session.id ? ' selected' : '') + '>' + esc(session.time + ' · ' + site) + '</option>';
+    }).join('');
+    return '<section class="card dashboard-card"><div class="spread roster-head"><div><h2 class="section-title section-title-compact">' + (idLanguage ? 'Ledger kehadiran' : 'Attendance ledger') + '</h2><p class="muted-note">' + (idLanguage ? 'Catatan kehadiran seluruh Misdinar.' : 'Attendance records for all Misdinar.') + '</p></div></div>'
+      + '<div class="ledger-filters"><label class="ledger-search-field"><span>' + (idLanguage ? 'Misdinar' : 'Acolyte') + '</span><input type="search" id="ledgerAcolyteSearch" value="' + esc(state.ledgerSearch) + '" placeholder="' + (idLanguage ? 'Cari nama atau username…' : 'Search name or username…') + '" autocomplete="off"></label>'
+      + '<label><span>' + (idLanguage ? 'Tanggal' : 'Date') + '</span><input type="date" id="ledgerDateFilter" value="' + esc(state.ledgerDateFilter) + '"></label>'
+      + '<label><span>' + (idLanguage ? 'Misa' : 'Mass') + '</span><select id="ledgerMassFilter"><option value="">' + (idLanguage ? 'Semua Misa' : 'All Masses') + '</option>' + massOptions + '</select></label>'
+      + '<button type="button" class="btn btn-ghost btn-sm ledger-filter-clear" data-action="clear-ledger-filters">' + (idLanguage ? 'Hapus filter' : 'Clear filters') + '</button></div>'
+      + renderHistoryRows(state.history.items)
+      + (state.history.hasMore ? '<div class="center load-more"><button type="button" class="btn btn-ghost btn-sm" data-action="load-more-history"' + (state.history.loading ? ' disabled' : '') + '>' + (state.history.loading ? (idLanguage ? 'Memuat…' : 'Loading…') : (idLanguage ? 'Muat lebih banyak' : 'Load more')) + '</button></div>' : '')
+      + '</section>';
+  }
+
+  function renderSupervisorOverview(roster) {
+    var idLanguage = state.language === 'id';
+    var count = roster ? roster.participants.length : 0;
+    var cards = [
+      { key: 'roster', label: idLanguage ? 'Daftar Misdinar' : 'Misdinar roster', count: count, note: idLanguage ? 'Lihat kehadiran hari ini' : 'View today’s attendance' },
+      { key: 'ledger', label: idLanguage ? 'Ledger kehadiran' : 'Attendance ledger', count: state.history.items.length, note: idLanguage ? 'Telusuri catatan kehadiran' : 'Browse attendance records' },
+      { key: 'groups', label: idLanguage ? 'Anggota kelompok' : 'Group members', count: 8, note: idLanguage ? 'Kelola anggota kelompok A–H' : 'Manage groups A–H' },
+      { key: 'assignments', label: idLanguage ? 'Penugasan kelompok' : 'Group assignments', count: WEEKEND_GROUP_ASSIGNMENTS.length, note: idLanguage ? 'Atur kelompok untuk setiap Misa' : 'Assign groups to each Mass' }
+    ];
+    return '<div class="dashboard-overview">' + renderAttentionPanel() + (roster ? renderStats(roster.participants) : '<section class="card"><div class="loading"><div class="spinner"></div>' + (idLanguage ? 'Memuat ringkasan…' : 'Loading summary…') + '</div></section>')
+      + '<section class="dashboard-shortcuts"><div class="dashboard-section-heading"><div><p class="dashboard-eyebrow">' + (idLanguage ? 'Akses cepat' : 'Quick access') + '</p><h2>' + (idLanguage ? 'Kelola paroki' : 'Parish workspace') + '</h2></div></div><div class="dashboard-shortcut-grid">'
+      + cards.map(function (card) { return '<button type="button" class="dashboard-shortcut" data-action="supervisor-tab" data-tab="' + card.key + '"><span class="dashboard-shortcut-label">' + card.label + '</span><strong>' + card.count + '</strong><small>' + card.note + '</small><span class="dashboard-shortcut-arrow" aria-hidden="true">→</span></button>'; }).join('')
+      + '</div></section></div>';
+  }
+
+  function renderSupervisor() {
+    if (state.massDetail) return renderMassDetail();
+    var roster = state.roster;
+    var idLanguage = state.language === 'id';
+    var tabs = [
+      { key: 'overview', label: idLanguage ? 'Ringkasan' : 'Dashboard', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>' },
+      { key: 'roster', label: idLanguage ? 'Daftar Misdinar' : 'Misdinar roster', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r=".8"/><circle cx="3.5" cy="12" r=".8"/><circle cx="3.5" cy="18" r=".8"/></svg>' },
+      { key: 'ledger', label: idLanguage ? 'Ledger kehadiran' : 'Attendance ledger', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5h16v17H4zM8 8h8M8 12h8M8 16h5"/></svg>' },
+      { key: 'groups', label: idLanguage ? 'Anggota kelompok' : 'Group members', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M2.8 20v-1.3a6.2 6.2 0 0 1 12.4 0V20M16 5.5a3.1 3.1 0 0 1 0 6M18 14.5a4.8 4.8 0 0 1 3.2 4.5V20"/></svg>' },
+      { key: 'assignments', label: idLanguage ? 'Penugasan kelompok' : 'Group assignments', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4m8-4v4M3 9h18M8 13h3m2 0h3m-8 4h3"/></svg>' }
+    ];
+    var currentTab = tabs.find(function (tab) { return tab.key === state.supervisorTab; }) || tabs[0];
+    state.supervisorTab = currentTab.key;
+    var names = {
+      overview: [idLanguage ? 'Ringkasan koordinator' : 'Coordinator dashboard', idLanguage ? 'Ikhtisar aktivitas dan akses cepat.' : 'A clear overview of activity and quick access.'],
+      roster: [idLanguage ? 'Daftar Misdinar' : 'Misdinar roster', idLanguage ? 'Pantau kehadiran berdasarkan sesi Misa hari ini.' : 'Review attendance by today’s Mass session.'],
+      groups: [idLanguage ? 'Anggota kelompok' : 'Group members', idLanguage ? 'Kelola anggota untuk kelompok A sampai H.' : 'Manage members across groups A through H.'],
+      ledger: [idLanguage ? 'Ledger kehadiran' : 'Attendance ledger', idLanguage ? 'Telusuri riwayat kehadiran dan durasi.' : 'Browse attendance history and durations.'],
+      assignments: [idLanguage ? 'Penugasan kelompok' : 'Group assignments', idLanguage ? 'Atur kelompok yang melayani setiap Misa.' : 'Assign groups to each Mass service.']
+    };
+    var panel = '';
+    if (state.rosterError && currentTab.key !== 'assignments' && currentTab.key !== 'ledger') {
+      panel = '<section class="card"><div class="alert alert-error" role="alert">' + esc(state.rosterError) + '</div><button type="button" class="btn btn-ghost btn-sm" data-action="refresh">' + (idLanguage ? 'Coba lagi' : 'Try again') + '</button></section>';
+    } else if (currentTab.key === 'overview') panel = renderSupervisorOverview(roster);
+    else if (currentTab.key === 'roster') panel = roster ? renderSupervisorRoster(roster) : '<section class="card"><div class="loading"><div class="spinner"></div>' + (idLanguage ? 'Memuat daftar Misdinar…' : 'Loading roster…') + '</div></section>';
+    else if (currentTab.key === 'groups') panel = roster ? renderGroupMembershipManager(roster.participants) : '<section class="card"><div class="loading"><div class="spinner"></div>' + (idLanguage ? 'Memuat anggota kelompok…' : 'Loading group members…') + '</div></section>';
+    else if (currentTab.key === 'ledger') panel = renderSupervisorLedger(roster);
+    else panel = renderWeekendGroupSchedule();
+    var nav = tabs.map(function (tab) {
+      var selected = currentTab.key === tab.key;
+      var badge = tab.key === 'roster' && roster ? '<span class="dashboard-nav-count">' + roster.participants.length + '</span>' : '';
+      return '<button type="button" class="dashboard-nav-item' + (selected ? ' is-active' : '') + '" data-action="supervisor-tab" data-tab="' + tab.key + '"' + (selected ? ' aria-current="page"' : '') + '><span class="dashboard-nav-icon">' + tab.icon + '</span><span>' + tab.label + '</span>' + badge + '</button>';
+    }).join('');
+    var demoBanner = demoEnabled() ? '<div class="demo-box demo-banner"><h4>' + (idLanguage ? 'Mode pratinjau · absensi contoh tersimpan hanya di browser ini' : 'Preview mode · sample attendance is saved only in this browser') + '</h4></div>' : '';
+    return '<main class="dashboard-shell"><aside class="dashboard-sidebar"><p class="dashboard-sidebar-label">' + (idLanguage ? 'Menu' : 'Menu') + '</p><nav class="dashboard-nav" aria-label="' + (idLanguage ? 'Navigasi dashboard' : 'Dashboard navigation') + '">' + nav + '</nav><div class="dashboard-sidebar-footer"><span class="dashboard-sidebar-mark" aria-hidden="true">✦</span><span>' + (idLanguage ? 'Pelayanan dengan kasih' : 'Serving with care') + '</span></div></aside>'
+      + '<div class="dashboard-main"><div class="dashboard-topbar"><div data-tab-transition-heading><p class="dashboard-eyebrow">' + (idLanguage ? 'Ruang koordinator' : 'Coordinator workspace') + '</p><h1>' + names[currentTab.key][0] + '</h1><p>' + names[currentTab.key][1] + '</p></div><span class="dashboard-date">' + esc(formatDay(jakartaDayKey())) + '</span></div>'
+      + demoBanner + '<section class="dashboard-view" aria-label="' + currentTab.label + '">' + panel + '</section></div></main>';
+  }
+
+  function renderParticipant() {
+    var id = state.language === 'id';
+    var items = state.mine.items;
+    var todayKey = jakartaDayKey();
+    var todayRecords = items.filter(function (item) { return item.day === todayKey; });
+    var tabs = [
+      { key: 'today', label: id ? 'Aktivitas hari ini' : 'Today’s activities', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M8 2v4m8-4v4M3 9h18m3 4h3m-3 3h3m-3 3h2"/></svg>' },
+      { key: 'ledger', label: id ? 'Ledger Anda' : 'Your ledger', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5h16v17H4zM8 8h8M8 12h8M8 16h5"/></svg>' },
+      { key: 'stats', label: id ? 'Statistik' : 'Stats', icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-7"/><path d="M2 20h20"/></svg>' }
+    ];
+    var currentTab = tabs.find(function (tab) { return tab.key === state.participantTab; }) || tabs[0];
+    state.participantTab = currentTab.key;
+    var names = {
+      today: [id ? 'Aktivitas hari ini' : 'Today’s activities', id ? 'Lihat pelayanan dan kehadiran Anda hari ini.' : 'See your serving and attendance for today.'],
+      ledger: [id ? 'Ledger Anda' : 'Your ledger', id ? 'Riwayat kehadiran dan durasi pelayanan Anda.' : 'Your attendance history and serving hours.'],
+      stats: [id ? 'Statistik pelayanan' : 'Serving stats', id ? 'Rayakan setiap pelayanan dan kebiasaan baik Anda.' : 'Celebrate your service and the patterns you are building.']
+    };
+    var panel = '';
+    if (currentTab.key === 'today') {
+      var streak = state.mineStats.data ? state.mineStats.data.streak : summarizeParticipantAttendance(items).streak;
+      var activityRows = todayRecords.map(function (record) {
+        var active = !record.punch_out;
+        var sessionName = massSessionLabel(record.mass_session, record.day);
+        return '<article class="participant-activity-row"><div class="participant-activity-mark" aria-hidden="true">' + (active ? '◉' : '✓') + '</div><div class="participant-activity-main"><h3>' + esc(sessionName) + '</h3><p>' + esc(formatAssignmentDay(record.day)) + ' · ' + (id ? 'Masuk' : 'Signed in') + ' ' + esc(formatTime(record.punch_in)) + (record.punch_out ? ' · ' + (id ? 'Pulang' : 'Signed out') + ' ' + esc(formatTime(record.punch_out)) : '') + '</p><small>' + (id ? 'Durasi pelayanan' : 'Serving time') + ': ' + esc(displayDuration(record)) + '</small></div><span class="status ' + (active ? 'status-inside' : 'status-done') + '">' + (active ? (id ? 'Bertugas' : 'On duty') : (id ? 'Selesai' : 'Completed')) + '</span>' + (isMissingSignOut(record) ? '<div class="participant-activity-warning"><span class="flag flag-missing">' + (id ? 'Keluar otomatis dalam 2 jam' : 'Automatic sign-out in 2 hours') + '</span></div>' : '') + '</article>';
+      }).join('');
+      panel = '<section class="card participant-activities"><div class="spread"><div><p class="dashboard-eyebrow">' + (id ? 'KEHADIRAN' : 'ATTENDANCE') + '</p><h2 class="section-title section-title-compact">' + esc(formatDay(todayKey)) + '</h2></div>' + (streak ? '<span class="streak-badge">🔥 ' + streak + (id ? ' hari berturut-turut' : ' day streak') + '</span>' : '') + '</div>'
+        + (state.mine.loading && !items.length ? '<div class="loading"><div class="spinner"></div>' + (id ? 'Memuat aktivitas…' : 'Loading activities…') + '</div>' : activityRows || '<div class="participant-empty"><span aria-hidden="true">✦</span><strong>' + (id ? 'Hari yang masih lapang' : 'A little room in today’s story') + '</strong><p>' + (id ? 'Belum ada kehadiran yang tercatat hari ini. Supervisor akan mencatat saat Anda melayani.' : 'No attendance has been recorded today. A supervisor will record it when you serve.') + '</p></div>')
+        + '</section>';
+    } else if (currentTab.key === 'ledger') {
+      panel = '<section class="card participant-ledger"><div class="dashboard-section-heading"><div><p class="dashboard-eyebrow">' + (id ? 'RIWAYAT KEHADIRAN' : 'ATTENDANCE HISTORY') + '</p><h2>' + (id ? 'Ledger Anda' : 'Your ledger') + '</h2></div><span class="participant-ledger-count">' + items.length + (state.mine.hasMore ? '+' : '') + (id ? ' catatan' : ' records') + '</span></div>'
+        + renderHistoryRows(items, false, true)
+        + (state.mine.hasMore ? '<div class="center load-more"><button type="button" class="btn btn-ghost btn-sm" data-action="load-more-mine"' + (state.mine.loading ? ' disabled' : '') + '>' + (state.mine.loading ? (id ? 'Memuat…' : 'Loading…') : (id ? 'Muat lebih banyak' : 'Load more')) + '</button></div>' : '')
+        + '</section>';
+    } else {
+      panel = renderParticipantStats();
+    }
+    var nav = tabs.map(function (tab) {
+      var selected = currentTab.key === tab.key;
+      var badge = tab.key === 'ledger' && state.mine.items.length ? '<span class="dashboard-nav-count">' + state.mine.items.length + (state.mine.hasMore ? '+' : '') + '</span>' : '';
+      return '<button type="button" class="dashboard-nav-item' + (selected ? ' is-active' : '') + '" data-action="participant-tab" data-tab="' + tab.key + '"' + (selected ? ' aria-current="page"' : '') + '><span class="dashboard-nav-icon">' + tab.icon + '</span><span>' + tab.label + '</span>' + badge + '</button>';
+    }).join('');
+    var demoBanner = demoEnabled() ? '<div class="demo-box demo-banner"><h4>' + (id ? 'Mode pratinjau · absensi contoh tersimpan hanya di browser ini' : 'Preview mode · sample attendance is saved only in this browser') + '</h4></div>' : '';
+    return '<main class="dashboard-shell"><aside class="dashboard-sidebar"><p class="dashboard-sidebar-label">' + (id ? 'Menu' : 'Menu') + '</p><nav class="dashboard-nav" aria-label="' + (id ? 'Navigasi dashboard Misdinar' : 'Misdinar dashboard navigation') + '">' + nav + '</nav><div class="dashboard-sidebar-footer"><span class="dashboard-sidebar-mark" aria-hidden="true">✦</span><span>' + (id ? 'Melayani dengan kasih' : 'Serving with care') + '</span></div></aside>'
+      + '<div class="dashboard-main"><div class="dashboard-topbar"><div data-tab-transition-heading><p class="dashboard-eyebrow">' + (id ? 'RUANG MISDINAR' : 'MISDINAR WORKSPACE') + '</p><h1>' + names[currentTab.key][0] + '</h1><p>' + names[currentTab.key][1] + '</p></div><span class="dashboard-date">' + esc(formatDay(jakartaDayKey())) + '</span></div>'
+      + demoBanner + '<section class="dashboard-view" aria-label="' + esc(currentTab.label) + '">' + panel + '</section></div></main>';
+  }
+
+  function renderParticipantStats() {
+    var id = state.language === 'id', stats = state.mineStats.data, todayKey = jakartaDayKey();
+    if (state.mineStats.loading && !stats) return '<section class="card"><div class="loading"><div class="spinner"></div>' + (id ? 'Menghitung statistik pelayanan…' : 'Gathering your serving stats…') + '</div></section>';
+    if (state.mineStats.error && !stats) return '<section class="card"><div class="alert alert-error" role="alert">' + esc(state.mineStats.error) + '</div><button type="button" class="btn btn-primary" data-action="refresh">' + (id ? 'Coba lagi' : 'Try again') + '</button></section>';
+    stats = stats || summarizeParticipantAttendance([]);
+    var weekdayNames = id ? ['Min','Sen','Sel','Rab','Kam','Jum','Sab'] : ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    var weekdayCounts = stats.weekday_counts || [0,0,0,0,0,0,0], hourCounts = stats.hour_counts || Array(24).fill(0);
+    var peakDay = weekdayCounts.reduce(function (best, count, index) { return count > weekdayCounts[best] ? index : best; }, 0);
+    var peakHour = hourCounts.reduce(function (best, count, index) { return count > hourCounts[best] ? index : best; }, 0);
+    var activeDay = weekdayCounts.some(function (count) { return count > 0; });
+    var activeHour = hourCounts.some(function (count) { return count > 0; });
+    var peakDayLabel = activeDay ? weekdayNames[peakDay] : '—';
+    var peakHourLabel = activeHour ? String(peakHour).padStart(2,'0') + ':00' : '—';
+    var sessionCounts = stats.session_counts || {}, favoriteSession = Object.keys(sessionCounts).sort(function (a,b) { return sessionCounts[b]-sessionCounts[a]; })[0];
+    var session = favoriteSession && massSessionsFor(jakartaDayKey()).concat(MASS_SCHEDULE.weekday, MASS_SCHEDULE.saturday, MASS_SCHEDULE.sunday).find(function (entry) { return entry.id === favoriteSession; });
+    var favoriteLabel = session ? session.time + ' · ' + session.site : '—';
+    var tiles = [
+      { cls: 'total', value: String(stats.total_sessions || 0), label: id ? 'Misa dilayani' : 'Masses served' },
+      { cls: 'ok', value: (Number(stats.total_minutes || 0) / 60).toFixed(1) + 'h', label: id ? 'Jam bertugas' : 'Hours on duty' },
+      { cls: 'wait', value: peakDayLabel, label: id ? 'Hari teraktif' : 'Most active day' },
+      { cls: '', value: peakHourLabel, label: id ? 'Jam paling aktif' : 'Most active hour' }
+    ];
+    return '<section class="participant-stats"><div class="participant-stat-grid">' + tiles.map(function (tile) { return '<article class="stat ' + tile.cls + '"><span class="num">' + esc(tile.value) + '</span><span class="label">' + tile.label + '</span></article>'; }).join('') + '</div>'
+      + '<div class="participant-skyline-mount" data-contribution-skyline data-daily-counts="' + esc(JSON.stringify(stats.daily_counts || Array(365).fill(0))) + '" data-end-date="' + todayKey + '" data-language="' + state.language + '" data-theme="' + state.theme + '"></div>'
+      + '<div class="participant-insight-grid"><article class="card participant-insight-card"><span class="participant-insight-icon" aria-hidden="true">◷</span><div><p>' + (id ? 'Waktu favorit' : 'Favorite service') + '</p><strong>' + esc(favoriteLabel) + '</strong><small>' + (favoriteSession ? (sessionCounts[favoriteSession] + (id ? ' kali dilayani' : ' services served')) : (id ? 'Belum ada catatan' : 'No records yet')) + '</small></div></article><article class="card participant-insight-card"><span class="participant-insight-icon" aria-hidden="true">✦</span><div><p>' + (id ? 'Streak kehadiran' : 'Attendance streak') + '</p><strong>' + (stats.streak || 0) + (id ? ' hari' : (stats.streak === 1 ? ' day' : ' days')) + '</strong><small>' + (id ? 'Terus hadir dengan setia!' : 'Keep showing up faithfully!') + '</small></div></article></div></section>';
+  }
+
+  function renderAuthTransition() {
+    var signingOut = state.authTransitionKind === 'signout';
+    var message = state.language === 'id'
+      ? (signingOut ? 'Menutup sesi dengan aman…' : 'Menyiapkan beranda Misdinar…')
+      : (signingOut ? 'Signing you out…' : 'Preparing your Misdinar home…');
+    return '<main class="auth-transition" role="status" aria-live="polite" aria-busy="true">'
+      + '<svg class="transition-emblem" viewBox="0 0 64 64" aria-hidden="true" focusable="false">'
+      + '<g class="transition-cross" fill="none" stroke="var(--primary-current)" stroke-width="4" stroke-linecap="round"><path d="M32 9v39"/><path d="M20 21h24"/></g>'
+      + '<g class="transition-shell" fill="none" stroke="var(--season-accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path class="shell-outline" d="M12 47c0-15 9-26 20-26s20 11 20 26H12Z"/><path class="shell-ray" d="M32 22v24M25 24l4 22M39 24l-4 22M19 31l9 15M45 31 36 46M14 40l14 6M50 40l-14 6"/><path d="M10 48h44"/></g>'
+      + '</svg><p>' + esc(message) + '</p><span class="transition-dots" aria-hidden="true"><i></i><i></i><i></i></span></main>';
+  }
+
+  function render() {
+    if (groupSelectionTransition.phase !== 'idle' && !groupSelectionTransition.allowRender) {
+      groupSelectionTransition.dirty = true;
+      return;
+    }
+    updateWeekendGroupAssignmentsForCurrentMonth();
+    if (pageTabTransition.phase !== 'idle' && !pageTabTransition.allowRender) {
+      pageTabTransition.dirty = true;
+      return;
+    }
+    var root = document.getElementById('app');
+    document.body.setAttribute('data-theme',state.theme);
+    document.documentElement.lang=state.language;
+    document.body.classList.toggle('large-text',state.largeText);
+    if (state.booting) {
+      root.innerHTML = '<div class="loading"><div class="spinner"></div>Opening the ledger…</div>';
+      return;
+    }
+    if (state.authTransition) {
+      if (!root.querySelector('.auth-transition')) root.innerHTML = renderAuthTransition();
+      return;
+    }
+    if (!state.user) {
+      root.innerHTML = renderAuth();
+      return;
+    }
+    var main = state.accountOpen ? renderAccountSettings() : (state.user.role === 'supervisor' ? renderSupervisor() : renderParticipant());
+    root.style.setProperty('--season-accent',seasonColor());
+    root.innerHTML = renderHeader() + main + '<footer class="app-footer">Paroki Kelapa Gading · sejak 1986</footer>'
+      + (state.toast ? '<div class="toast' + (state.toast.isError ? ' error' : '') + '" role="status">' + esc(state.toast.message) + '</div>' : '');
+  }
+
+  function tabTransitionTime(name, fallback) {
+    var value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    return value ? parseFloat(value) : fallback;
+  }
+
+  function tabTransitionCurrent(type) {
+    return type === 'account' ? state.accountTab : (type === 'participant' ? state.participantTab : state.supervisorTab);
+  }
+
+  function setTabTransitionCurrent(type, key) {
+    if (type === 'account') state.accountTab = key;
+    else if (type === 'participant') state.participantTab = key;
+    else state.supervisorTab = key;
+  }
+
+  function renderTabPage(type) {
+    return type === 'account' ? renderAccountSettings() : (type === 'participant' ? renderParticipant() : renderSupervisor());
+  }
+
+  function syncTabIndicator(type, key) {
+    var selector = type === 'account' ? '.account-nav-item' : '.dashboard-nav-item';
+    document.querySelectorAll(selector).forEach(function (item) {
+      var active = item.getAttribute('data-tab') === key;
+      item.classList.toggle('is-active', active);
+      if (active) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    });
+  }
+
+  function tabTransitionSurface(type) {
+    if (type === 'account') {
+      var accountContent = document.querySelector('.account-tab-content');
+      return { gate: accountContent, nodes: accountContent ? [accountContent] : [] };
+    }
+    var view = document.querySelector('.dashboard-view');
+    var heading = document.querySelector('[data-tab-transition-heading]');
+    var banner = document.querySelector('.dashboard-main > .demo-banner');
+    var nodes = [];
+    if (heading) nodes.push(heading);
+    if (banner) nodes.push(banner);
+    if (view) Array.prototype.push.apply(nodes, Array.prototype.slice.call(view.children));
+    return { gate: view, nodes: nodes };
+  }
+
+  function tabTransitionEntries(type) {
+    var headings = [];
+    var actions = [];
+    var blocks = [];
+    if (type === 'account') {
+      headings = Array.prototype.slice.call(document.querySelectorAll('.account-tab-content .account-profile-head, .account-tab-content .account-panel-title'));
+      actions = Array.prototype.slice.call(document.querySelectorAll('.account-tab-content button, .account-tab-content select'));
+      blocks = Array.prototype.slice.call(document.querySelectorAll('.account-tab-content .account-fields, .account-tab-content .account-notice, .account-tab-content .account-preferences > div, .account-tab-content .account-profile-feedback'));
+    } else if (type === 'participant') {
+      headings = Array.prototype.slice.call(document.querySelectorAll('[data-tab-transition-heading]'));
+      actions = Array.prototype.slice.call(document.querySelectorAll('.dashboard-view button'));
+      blocks = Array.prototype.slice.call(document.querySelectorAll('.dashboard-view > .card, .dashboard-view > .participant-stats > *'));
+    } else {
+      headings = Array.prototype.slice.call(document.querySelectorAll('[data-tab-transition-heading]'));
+      if (state.supervisorTab === 'assignments') {
+        var assignmentPanel = document.querySelector('.dashboard-view > .weekend-assignments');
+        if (assignmentPanel) blocks = Array.prototype.slice.call(assignmentPanel.querySelectorAll(':scope > .spread, :scope > .group-counts, :scope > .assignment-month'));
+      } else {
+        actions = Array.prototype.slice.call(document.querySelectorAll('.dashboard-view button:not(.dashboard-shortcut)'));
+      }
+      var overview = document.querySelector('.dashboard-view > .dashboard-overview');
+      if (overview) {
+        blocks = Array.prototype.slice.call(overview.querySelectorAll(':scope > .attention, :scope > .attendance-gauge-card, :scope > .dashboard-shortcuts .dashboard-section-heading, :scope > .dashboard-shortcuts .dashboard-shortcut'));
+      } else if (state.supervisorTab !== 'assignments') {
+        var view = document.querySelector('.dashboard-view');
+        if (view) blocks = Array.prototype.slice.call(view.children);
+      }
+    }
+    blocks.sort(function (a, b) {
+      return a === b ? 0 : (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+    });
+    var entries = [];
+    headings.forEach(function (element) { entries.push({ element: element, delay: 0 }); });
+    actions.forEach(function (element) { entries.push({ element: element, delay: tabTransitionTime('--tab-action-delay', 80) }); });
+    var blockDelay = tabTransitionTime('--tab-block-delay', 120);
+    var step = tabTransitionTime('--tab-stagger-delay', 80);
+    blocks.forEach(function (element, index) { entries.push({ element: element, delay: blockDelay + step * index }); });
+    return { entries: entries, blocks: blocks };
+  }
+
+  function tabTransitionAnimate(element, keyframes, options, transition) {
+    transition = transition || pageTabTransition;
+    return new Promise(function (resolve) {
+      var animation = element.animate(keyframes, options);
+      var done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        animation.cancel();
+        resolve();
+      }
+      animation.onfinish = finish;
+      animation.oncancel = function () { if (!done) { done = true; resolve(); } };
+      transition.cancelers.push(finish);
+    });
+  }
+
+  function tabTransitionCount(element, delay, duration) {
+    var target = Math.max(0, parseInt(element.getAttribute('data-tab-count'), 10) || 0);
+    var timer = 0;
+    var frame = 0;
+    var cancelled = false;
+    var done = false;
+    var resolveCount;
+    var promise = new Promise(function (resolve) { resolveCount = resolve; });
+    function finish() {
+      if (done) return;
+      done = true;
+      resolveCount();
+    }
+    timer = window.setTimeout(function () {
+      var started = 0;
+      function tick(now) {
+        if (cancelled) return finish();
+        if (!started) started = now;
+        var progress = Math.min(1, (now - started) / duration);
+        var eased = 1 - Math.pow(1 - progress, 3);
+        element.textContent = String(progress >= 1 ? target : Math.floor(target * eased));
+        if (progress < 1) frame = window.requestAnimationFrame(tick);
+        else finish();
+      }
+      frame = window.requestAnimationFrame(tick);
+    }, delay);
+    pageTabTransition.cancelers.push(function () {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (frame) window.cancelAnimationFrame(frame);
+      finish();
+    });
+    return promise;
+  }
+
+  function clearTabTransitionAnimations() {
+    var cancelers = pageTabTransition.cancelers.splice(0);
+    cancelers.forEach(function (cancel) { cancel(); });
+  }
+
+  function clearGroupSelectionAnimations() {
+    var cancelers = groupSelectionTransition.cancelers.splice(0);
+    cancelers.forEach(function (cancel) { cancel(); });
+  }
+
+  function syncGroupSelection(group) {
+    document.querySelectorAll('.group-selector-card').forEach(function (item) {
+      var selected = item.getAttribute('data-group') === group;
+      item.classList.toggle('is-selected', selected);
+      item.setAttribute('aria-pressed', String(selected));
+    });
+  }
+
+  function revealGroupSelectionContent(content) {
+    if (!content) return;
+    content.style.visibility = '';
+    content.removeAttribute('aria-hidden');
+    content.inert = false;
+  }
+
+  function waitForGroupSelectionBlank(run, duration) {
+    return new Promise(function (resolve) {
+      var timer = window.setTimeout(resolve, duration);
+      groupSelectionTransition.cancelers.push(function () {
+        window.clearTimeout(timer);
+        resolve();
+      });
+    }).then(function () { return run === groupSelectionTransition.run; });
+  }
+
+  function measureGroupSelectionBox(group, box) {
+    if (!box || !state.roster) return box ? box.getBoundingClientRect().height : 0;
+    var previous = {
+      selectedGroup: state.selectedGroup,
+      groupAddOpen: state.groupAddOpen,
+      groupMemberSearch: state.groupMemberSearch,
+      groupMemberError: state.groupMemberError
+    };
+    var markup = '';
+    try {
+      state.selectedGroup = group;
+      state.groupAddOpen = false;
+      state.groupMemberSearch = '';
+      state.groupMemberError = null;
+      markup = renderGroupMembershipManager(state.roster.participants || []);
+    } finally {
+      state.selectedGroup = previous.selectedGroup;
+      state.groupAddOpen = previous.groupAddOpen;
+      state.groupMemberSearch = previous.groupMemberSearch;
+      state.groupMemberError = previous.groupMemberError;
+    }
+    var probe = document.createElement('div');
+    probe.style.position = 'fixed';
+    probe.style.left = '-100000px';
+    probe.style.top = '0';
+    probe.style.width = box.getBoundingClientRect().width + 'px';
+    probe.style.visibility = 'hidden';
+    probe.style.pointerEvents = 'none';
+    probe.innerHTML = markup;
+    document.body.appendChild(probe);
+    var measured = probe.querySelector('.group-membership-manager');
+    var height = measured ? measured.getBoundingClientRect().height : box.getBoundingClientRect().height;
+    probe.remove();
+    return height;
+  }
+
+  async function resizeGroupSelectionBox(box, destination, run) {
+    if (!box || run !== groupSelectionTransition.run) return;
+    var start = box.getBoundingClientRect().height;
+    if (Math.abs(start - destination) < 1) return;
+    box.style.overflow = 'hidden';
+    box.style.height = start + 'px';
+    await tabTransitionAnimate(box, [
+      { height: start + 'px' },
+      { height: destination + 'px' }
+    ], {
+      duration: tabTransitionTime('--tab-box-duration', 180),
+      easing: getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-ease').trim() || 'ease-out',
+      fill: 'both'
+    }, groupSelectionTransition);
+    if (run === groupSelectionTransition.run) box.style.height = destination + 'px';
+  }
+
+  function animateGroupSelectionIn(content, run, reduced) {
+    if (!content) return Promise.resolve();
+    revealGroupSelectionContent(content);
+    var elements = [content.querySelector('.group-members-heading')]
+      .concat(Array.prototype.slice.call(content.querySelectorAll('.group-member-row, .empty')))
+      .filter(Boolean);
+    var duration = reduced ? 90 : tabTransitionTime('--tab-enter-duration', 350);
+    var shift = reduced ? '0px' : (getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-shift').trim() || '7px');
+    var step = tabTransitionTime('--tab-stagger-delay', 80);
+    var blockDelay = tabTransitionTime('--tab-block-delay', 120);
+    var easing = getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-ease').trim() || 'ease-out';
+    return Promise.all(elements.map(function (element, index) {
+      var delay = reduced || index === 0 ? 0 : blockDelay + step * (index - 1);
+      return tabTransitionAnimate(element, [
+        { opacity: 0, transform: 'translateY(' + shift + ')' },
+        { opacity: 1, transform: 'translateY(0)' }
+      ], { duration: duration, delay: delay, easing: easing, fill: 'both' }, groupSelectionTransition);
+    }));
+  }
+
+  async function performGroupSelectionTransition(run, reduced, restoreFocus) {
+    var content = document.querySelector('.group-membership-manager .group-member-columns');
+    var box = document.querySelector('.group-membership-manager');
+    if (!content || !box) {
+      state.selectedGroup = groupSelectionTransition.pending;
+      groupSelectionTransition.pending = null;
+      groupSelectionTransition.phase = 'idle';
+      groupSelectionTransition.allowRender = true;
+      render();
+      groupSelectionTransition.allowRender = false;
+      return;
+    }
+    groupSelectionTransition.phase = 'exit';
+    content.inert = true;
+    var easing = getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-ease').trim() || 'ease-out';
+    await tabTransitionAnimate(content, [{ opacity: 1 }, { opacity: 0 }], {
+      duration: reduced ? 90 : tabTransitionTime('--tab-exit-duration', 250), easing: easing, fill: 'both'
+    }, groupSelectionTransition);
+    if (run !== groupSelectionTransition.run) return;
+    content.style.visibility = 'hidden';
+    content.setAttribute('aria-hidden', 'true');
+    groupSelectionTransition.phase = 'blank';
+    if (!await waitForGroupSelectionBlank(run, reduced ? 0 : tabTransitionTime('--tab-blank-duration', 100))) return;
+    if (!reduced) {
+      groupSelectionTransition.phase = 'resize';
+      while (run === groupSelectionTransition.run) {
+        var targetGroup = groupSelectionTransition.pending;
+        var targetHeight = measureGroupSelectionBox(targetGroup, box);
+        await resizeGroupSelectionBox(box, targetHeight, run);
+        if (run !== groupSelectionTransition.run) return;
+        if (groupSelectionTransition.pending === targetGroup) break;
+      }
+    }
+
+    state.selectedGroup = groupSelectionTransition.pending;
+    groupSelectionTransition.pending = null;
+    state.groupMemberError = null;
+    state.groupAddOpen = false;
+    state.groupMemberSearch = '';
+    groupSelectionTransition.allowRender = true;
+    render();
+    groupSelectionTransition.allowRender = false;
+    groupSelectionTransition.dirty = false;
+    if (restoreFocus) {
+      var selectedButton = document.querySelector('.group-selector-card[data-group="' + state.selectedGroup + '"]');
+      if (selectedButton) selectedButton.focus();
+    }
+    groupSelectionTransition.phase = 'enter';
+    var incoming = document.querySelector('.group-membership-manager .group-member-columns');
+    await animateGroupSelectionIn(incoming, run, reduced);
+    if (run !== groupSelectionTransition.run) return;
+    groupSelectionTransition.phase = 'idle';
+    clearGroupSelectionAnimations();
+    if (groupSelectionTransition.dirty) render();
+  }
+
+  function selectGroupWithTransition(group) {
+    var button = document.activeElement;
+    var restoreFocus = !!(button && button.classList && button.classList.contains('group-selector-card'));
+    if (groupSelectionTransition.phase === 'resize' || groupSelectionTransition.phase === 'exit' || groupSelectionTransition.phase === 'blank') {
+      groupSelectionTransition.pending = group;
+      syncGroupSelection(group);
+      return;
+    }
+    if (groupSelectionTransition.phase === 'enter' && group === state.selectedGroup) return;
+    if (groupSelectionTransition.phase === 'idle' && group === state.selectedGroup) return;
+    if (groupSelectionTransition.phase === 'enter') {
+      groupSelectionTransition.run += 1;
+      clearGroupSelectionAnimations();
+      groupSelectionTransition.phase = 'idle';
+      var visible = document.querySelector('.group-membership-manager .group-member-columns');
+      revealGroupSelectionContent(visible);
+    }
+    groupSelectionTransition.pending = group;
+    syncGroupSelection(group);
+    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var run = ++groupSelectionTransition.run;
+    performGroupSelectionTransition(run, reduced, restoreFocus);
+  }
+
+  function cancelGroupSelectionTransition() {
+    if (groupSelectionTransition.phase === 'idle') return;
+    if (groupSelectionTransition.pending) state.selectedGroup = groupSelectionTransition.pending;
+    groupSelectionTransition.run += 1;
+    clearGroupSelectionAnimations();
+    groupSelectionTransition.phase = 'idle';
+    groupSelectionTransition.pending = null;
+    groupSelectionTransition.allowRender = false;
+    var content = document.querySelector('.group-membership-manager .group-member-columns');
+    revealGroupSelectionContent(content);
+    groupSelectionTransition.dirty = false;
+  }
+
+  function revealTabTransitionSurface(surface) {
+    surface.nodes.forEach(function (node) {
+      node.style.visibility = '';
+      node.removeAttribute('aria-hidden');
+      node.inert = false;
+    });
+    if (surface.gate) {
+      surface.gate.removeAttribute('aria-hidden');
+      surface.gate.inert = false;
+    }
+  }
+
+  function enterTabContent(type, run, reduced) {
+    var surface = tabTransitionSurface(type);
+    revealTabTransitionSurface(surface);
+    if (!surface.nodes.length) return Promise.resolve();
+    if (reduced) {
+      return Promise.all(surface.nodes.map(function (node) {
+        return tabTransitionAnimate(node, [{ opacity: 0 }, { opacity: 1 }], {
+          duration: 90,
+          easing: 'ease-out',
+          fill: 'both'
+        });
+      }));
+    }
+    var timing = tabTransitionTime('--tab-enter-duration', 350);
+    var shift = getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-shift').trim() || '7px';
+    var easing = getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-ease').trim() || 'ease-out';
+    var spec = tabTransitionEntries(type);
+    var promises = spec.entries.map(function (entry) {
+      var staysAnchored = type !== 'account' && entry.element.hasAttribute('data-tab-transition-heading');
+      var startTransform = staysAnchored ? 'translateY(0)' : 'translateY(' + shift + ')';
+      return tabTransitionAnimate(entry.element, [
+        { opacity: 0, transform: startTransform },
+        { opacity: 1, transform: 'translateY(0)' }
+      ], { duration: timing, delay: entry.delay, easing: easing, fill: 'both' });
+    });
+    if (type === 'dashboard' && state.supervisorTab === 'overview') {
+      var countDuration = tabTransitionTime('--tab-count-duration', 600);
+      var gauge = document.querySelector('.dashboard-view .attendance-gauge-card');
+      var gaugeIndex = spec.blocks.indexOf(gauge);
+      var countDelay = gaugeIndex < 0
+        ? tabTransitionTime('--tab-block-delay', 120)
+        : tabTransitionTime('--tab-block-delay', 120) + tabTransitionTime('--tab-stagger-delay', 80) * gaugeIndex;
+      document.querySelectorAll('.dashboard-view [data-tab-count]').forEach(function (element) {
+        element.textContent = '0';
+        promises.push(tabTransitionCount(element, countDelay, countDuration));
+      });
+    }
+    return Promise.all(promises);
+  }
+
+  function tabTransitionBox(type) {
+    return document.querySelector(type === 'account' ? '.account-settings-card' : '.dashboard-view');
+  }
+
+  function measureTabTransitionBox(type, key, box) {
+    if (!box) return 0;
+    var frame = document.querySelector(type === 'account' ? '.account-settings-page' : '.dashboard-shell');
+    var previousKey = tabTransitionCurrent(type);
+    var markup = '';
+    try {
+      setTabTransitionCurrent(type, key);
+      markup = renderTabPage(type);
+    } finally {
+      setTabTransitionCurrent(type, previousKey);
+    }
+    var probe = document.createElement('div');
+    probe.style.position = 'fixed';
+    probe.style.left = '-100000px';
+    probe.style.top = '0';
+    probe.style.width = (frame ? frame.getBoundingClientRect().width : box.getBoundingClientRect().width) + 'px';
+    probe.style.visibility = 'hidden';
+    probe.style.pointerEvents = 'none';
+    probe.innerHTML = markup;
+    document.body.appendChild(probe);
+    var measuredBox = probe.querySelector(type === 'account' ? '.account-settings-card' : '.dashboard-view');
+    var height = measuredBox ? measuredBox.getBoundingClientRect().height : box.getBoundingClientRect().height;
+    probe.remove();
+    return height;
+  }
+
+  async function resizeTabTransitionBox(box, destination, run) {
+    if (!box || run !== pageTabTransition.run) return;
+    var start = box.getBoundingClientRect().height;
+    if (Math.abs(start - destination) < 1) return;
+    box.style.overflow = 'hidden';
+    box.style.height = start + 'px';
+    await tabTransitionAnimate(box, [
+      { height: start + 'px' },
+      { height: destination + 'px' }
+    ], {
+      duration: tabTransitionTime('--tab-box-duration', 180),
+      easing: getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-ease').trim() || 'ease-out',
+      fill: 'both'
+    });
+    if (run === pageTabTransition.run) box.style.height = destination + 'px';
+  }
+
+  function restoreTabTransitionBox(box, styles) {
+    if (!box || !styles) return;
+    box.style.height = styles.height;
+    box.style.overflow = styles.overflow;
+  }
+
+  function renderTabTransitionState() {
+    pageTabTransition.allowRender = true;
+    render();
+    pageTabTransition.allowRender = false;
+    pageTabTransition.dirty = false;
+  }
+
+  async function performTabTransition(run, reduced) {
+    var initialTarget = pageTabTransition.pending;
+    var outgoing = tabTransitionSurface(initialTarget.type);
+    if (!outgoing.nodes.length) {
+      var noSurfaceTarget = initialTarget;
+      setTabTransitionCurrent(noSurfaceTarget.type, noSurfaceTarget.key);
+      pageTabTransition.pending = null;
+      renderTabTransitionState();
+      pageTabTransition.phase = 'enter';
+      await enterTabContent(noSurfaceTarget.type, run, reduced);
+      if (run === pageTabTransition.run) {
+        pageTabTransition.phase = 'idle';
+        clearTabTransitionAnimations();
+        if (pageTabTransition.dirty) render();
+      }
+      return;
+    }
+    var box = tabTransitionBox(initialTarget.type);
+    var originalTab = tabTransitionCurrent(initialTarget.type);
+    var originalBoxStyles = box ? { height: box.style.height, overflow: box.style.overflow } : null;
+    var originalBoxHeight = box ? box.getBoundingClientRect().height : 0;
+    var sizedTab = originalTab;
+    pageTabTransition.phase = 'exit';
+    if (outgoing.gate) {
+      outgoing.gate.inert = true;
+      outgoing.gate.setAttribute('aria-hidden', 'true');
+    }
+    var exitDuration = reduced ? 90 : tabTransitionTime('--tab-exit-duration', 250);
+    await Promise.all(outgoing.nodes.map(function (node) {
+      return tabTransitionAnimate(node, [{ opacity: 1 }, { opacity: 0 }], {
+        duration: exitDuration,
+        easing: 'ease-out',
+        fill: 'both'
+      });
+    }));
+    if (run !== pageTabTransition.run) return;
+    outgoing.nodes.forEach(function (node) { node.style.visibility = 'hidden'; });
+    pageTabTransition.phase = 'blank';
+    await new Promise(function (resolve) {
+      window.setTimeout(resolve, reduced ? 0 : tabTransitionTime('--tab-blank-duration', 100));
+    });
+    if (run !== pageTabTransition.run) return;
+    var target = pageTabTransition.pending;
+    if (!reduced && box && target) {
+      while (target && target.key !== sizedTab) {
+        var destinationHeight = target.key === originalTab
+          ? originalBoxHeight
+          : measureTabTransitionBox(target.type, target.key, box);
+        await resizeTabTransitionBox(box, destinationHeight, run);
+        if (run !== pageTabTransition.run) return;
+        sizedTab = target.key;
+        target = pageTabTransition.pending;
+      }
+      target = pageTabTransition.pending;
+    }
+    if (!target) {
+      revealTabTransitionSurface(outgoing);
+      restoreTabTransitionBox(box, originalBoxStyles);
+      pageTabTransition.phase = 'idle';
+      return;
+    }
+    pageTabTransition.pending = null;
+    if (tabTransitionCurrent(target.type) === target.key) {
+      revealTabTransitionSurface(outgoing);
+      restoreTabTransitionBox(box, originalBoxStyles);
+    } else {
+      restoreTabTransitionBox(box, originalBoxStyles);
+      setTabTransitionCurrent(target.type, target.key);
+      if (target.type === 'dashboard') {
+        state.groupAddOpen = false;
+        state.groupMemberSearch = '';
+      }
+      renderTabTransitionState();
+    }
+    pageTabTransition.phase = 'enter';
+    await enterTabContent(target.type, run, reduced);
+    if (run !== pageTabTransition.run) return;
+    pageTabTransition.phase = 'idle';
+    clearTabTransitionAnimations();
+    if (pageTabTransition.dirty) render();
+  }
+
+  function switchPageTab(type, key) {
+    cancelGroupSelectionTransition();
+    if (type === 'account' && !state.accountOpen) return;
+    if (type === 'dashboard' && state.massDetail) return;
+    if (pageTabTransition.phase === 'idle' && tabTransitionCurrent(type) === key) return;
+    if (pageTabTransition.phase === 'enter' && !pageTabTransition.pending && tabTransitionCurrent(type) === key) return;
+    pageTabTransition.pending = { type: type, key: key };
+    syncTabIndicator(type, key);
+    if (pageTabTransition.phase === 'resize' || pageTabTransition.phase === 'exit' || pageTabTransition.phase === 'blank') return;
+    if (pageTabTransition.phase === 'enter') {
+      pageTabTransition.run += 1;
+      clearTabTransitionAnimations();
+      pageTabTransition.phase = 'idle';
+    }
+    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var run = ++pageTabTransition.run;
+    performTabTransition(run, reduced);
+  }
+
+  function cancelPageTabTransition() {
+    cancelGroupSelectionTransition();
+    if (pageTabTransition.phase === 'idle') return;
+    var target = pageTabTransition.pending;
+    pageTabTransition.run += 1;
+    clearTabTransitionAnimations();
+    pageTabTransition.phase = 'idle';
+    pageTabTransition.pending = null;
+    if (target) setTabTransitionCurrent(target.type, target.key);
+    renderTabTransitionState();
+  }
+
+  function renderAccountTransition() {
+    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && typeof document.startViewTransition === 'function') {
+      document.startViewTransition(function () { render(); });
+      return;
+    }
+    render();
+    if (reduced) return;
+    var surface = state.accountOpen
+      ? document.querySelector('.account-settings-page')
+      : document.querySelector('.dashboard-shell, main.container:not(.account-settings-page)');
+    if (surface && typeof surface.animate === 'function') {
+      surface.animate([{ opacity: 0, transform: 'translateY(var(--space-2))' }, { opacity: 1, transform: 'translateY(0)' }], {
+        duration: 260,
+        easing: getComputedStyle(document.documentElement).getPropertyValue('--motion-ease').trim() || 'ease-out'
+      });
+    }
+  }
+
+  function saveAccountProfile() {
+    if (state.accountSaving) return;
+    var savingUserId = state.user && state.user.id;
+    var nameInput = document.getElementById('accountFullName');
+    var usernameInput = document.getElementById('accountUsername');
+    var displayName = nameInput ? nameInput.value.trim() : '';
+    var username = usernameInput ? usernameInput.value.trim().toLowerCase() : '';
+    var profilePhoto = state.accountDraft && Object.prototype.hasOwnProperty.call(state.accountDraft, 'profile_photo') ? state.accountDraft.profile_photo : (state.user.profile_photo || null);
+    var idLanguage = state.language === 'id';
+    if (!displayName || displayName.length > 64) {
+      state.accountDraft = { display_name: displayName, username: username, profile_photo: profilePhoto };
+      state.accountError = idLanguage ? 'Nama harus berisi 1–64 karakter.' : 'Enter a name between 1 and 64 characters.';
+      render();
+      return;
+    }
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) {
+      state.accountDraft = { display_name: displayName, username: username, profile_photo: profilePhoto };
+      state.accountError = idLanguage ? 'Nama pengguna harus 3–32 karakter: huruf, angka, atau garis bawah.' : 'Username must be 3–32 characters using letters, numbers, or underscores.';
+      render();
+      return;
+    }
+    state.accountDraft = { display_name: displayName, username: username, profile_photo: profilePhoto };
+    state.accountSaving = true;
+    state.accountError = null;
+    state.accountNotice = null;
+    render();
+    api('update_profile', { method: 'POST', body: { display_name: displayName, username: username, profile_photo: profilePhoto } }).then(function (data) {
+      if (!state.user || state.user.id !== savingUserId) return;
+      if (!data || !data.user) throw apiError(MESSAGES.invalid_response, 'invalid_response');
+      state.user = data.user;
+      state.accountDraft = null;
+      state.accountSaving = false;
+      state.accountError = null;
+      state.accountNotice = state.language === 'id' ? 'Profil berhasil diperbarui.' : 'Profile updated successfully.';
+      render();
+    }).catch(function (error) {
+      if (!state.user || state.user.id !== savingUserId) return;
+      state.accountSaving = false;
+      state.accountError = error.message || (state.language === 'id' ? 'Profil gagal disimpan.' : 'Could not save your profile.');
+      render();
+    });
+  }
+
+  function readProfilePhoto(file) {
+    if (!file || !/^image\/(?:png|jpeg|webp)$/.test(file.type) || file.size > 8 * 1024 * 1024) {
+      return Promise.reject(new Error(state.language === 'id' ? 'Pilih gambar PNG, JPEG, atau WebP maksimal 8 MB.' : 'Choose a PNG, JPEG, or WebP image up to 8 MB.'));
+    }
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error(state.language === 'id' ? 'Foto tidak dapat dibaca.' : 'Could not read that picture.')); };
+      reader.onload = function () {
+        var image = new Image();
+        image.onerror = function () { reject(new Error(state.language === 'id' ? 'File ini bukan gambar yang valid.' : 'That file is not a valid image.')); };
+        image.onload = function () {
+          var side = Math.min(image.naturalWidth, image.naturalHeight), canvas = document.createElement('canvas');
+          canvas.width = 256; canvas.height = 256;
+          var context = canvas.getContext('2d');
+          context.drawImage(image, (image.naturalWidth-side)/2, (image.naturalHeight-side)/2, side, side, 0, 0, 256, 256);
+          var photo = canvas.toDataURL('image/webp', 0.8);
+          if (photo.indexOf('data:image/webp;') !== 0) photo = canvas.toDataURL('image/jpeg', 0.78);
+          if (photo.length > 115000) photo = canvas.toDataURL('image/jpeg', 0.62);
+          if (photo.length > 120000) { reject(new Error(state.language === 'id' ? 'Ukuran foto terlalu besar setelah diproses.' : 'The picture is too large after processing.')); return; }
+          resolve(photo);
+        };
+        image.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderAuthStage() {
+    var reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && typeof document.startViewTransition === 'function') {
+      document.startViewTransition(function(){render();});
+      return;
+    }
+    render();
+  }
+
+  function renderAuthTabs() {
+    var reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && typeof document.startViewTransition === 'function') {
+      document.startViewTransition(function(){render();});
+      return;
+    }
+    var root=document.getElementById('app');
+    var card=root.querySelector('.auth-card');
+    var oldHeight=card?card.getBoundingClientRect().height:0;
+    render();
+    var nextCard=root.querySelector('.auth-card');
+    if (!reduced && oldHeight && nextCard && typeof nextCard.animate === 'function') {
+      var newHeight=nextCard.getBoundingClientRect().height;
+      var duration=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--auth-tab-expand-time'))||380;
+      var easing=getComputedStyle(document.documentElement).getPropertyValue('--motion-ease').trim()||'ease';
+      var expansion=nextCard.animate([{height:oldHeight+'px'},{height:newHeight+'px'}],{duration:duration,easing:easing});
+      expansion.onfinish=function(){expansion.cancel();};
+    }
+  }
+
+  // --- events ---
+
+  function captureForm() {
+    var username = document.getElementById('username');
+    var password = document.getElementById('password');
+    var displayName = document.getElementById('displayName');
+    if (username) state.form.username = username.value;
+    if (password) state.form.password = password.value;
+    if (displayName) state.form.displayName = displayName.value;
+  }
+
+  function submitAuth(mode) {
+    captureForm();
+    state.submitting = true;
+    state.error = null;
+    render();
+    var request = mode === 'register'
+      ? api('register', {
+        method: 'POST',
+        body: {
+          username: state.form.username,
+          password: state.form.password,
+          display_name: state.form.displayName,
+          role: state.form.role
+        }
+      })
+      : api('login', { method: 'POST', body: { username: state.form.username, password: state.form.password } });
+
+    request.then(function (data) {
+      if (!data || typeof data.token !== 'string' || !data.user) {
+        throw apiError(MESSAGES.invalid_response, 'invalid_response');
+      }
+      state.token = data.token;
+      state.user = data.user;
+      applyAccountPreferences(state.user);
+      clearAccountEditingState();
+      state.supervisorTab = 'overview';
+      state.participantTab = 'today';
+      state.form.password = '';
+      state.form = { username: state.form.username, password: '', displayName: state.form.displayName, role: state.form.role };
+      writeToken(state.token);
+      state.submitting = false;
+      state.authTransition = true;
+      state.authTransitionKind = 'signin';
+      renderAuthStage();
+      var transitionToken=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--auth-transition-total'));
+      var transitionDuration=window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:(isNaN(transitionToken)?1450:transitionToken);
+      var transitionTimer=new Promise(function(resolve){window.setTimeout(resolve,transitionDuration);});
+      Promise.all([loadRoleData().catch(function(){/* page loaders report their own errors */}),transitionTimer]).then(function(){state.authTransition=false;renderAuthStage();});
+    }).catch(function (error) {
+      state.submitting = false;
+      state.error = error.message || MESSAGES.request_failed;
+      state.form.password = '';
+      render();
+    });
+  }
+
+  function logout() {
+    if (state.authTransition) return;
+    var token = state.token;
+    state.token = null;
+    state.user = null;
+    clearAccountEditingState();
+    applyAccountPreferences(null);
+    state.supervisorTab = 'overview';
+    state.participantTab = 'today';
+    state.roster = null;
+    state.history = { items: [], hasMore: false, nextOffset: null, loading: false };
+    state.mine = { items: [], hasMore: false, nextOffset: null, loading: false };
+    writeToken(null);
+    state.authTransition = true;
+    state.authTransitionKind = 'signout';
+    renderAuthStage();
+    var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var transitionToken = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--auth-transition-total'));
+    var transitionDuration = reducedMotion ? 0 : (isNaN(transitionToken) ? 1450 : transitionToken);
+    window.setTimeout(function () {
+      state.authTransition = false;
+      state.authTransitionKind = 'signin';
+      renderAuthStage();
+    }, transitionDuration);
+    if (token) {
+      fetch('/functions/v1/app?action=logout', {
+        method: 'POST',
+        headers: { 'x-session-token': token, Accept: 'application/json' },
+        credentials: 'same-origin'
+      }).catch(function () { /* signing out locally is enough */ });
+    }
+  }
+
+  document.addEventListener('click', function (event) {
+    var summary = event.target.closest('.assignment-month > summary');
+    if (!summary) return;
+    var month = summary.parentElement;
+    if (!month || !month.open || month.hasAttribute('data-closing')) return;
+    var content = month.querySelector('.table-wrap');
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !content || typeof content.animate !== 'function') return;
+    event.preventDefault();
+    month.setAttribute('data-closing', '');
+    var animation = content.animate([
+      { opacity: 1, transform: 'scaleY(1)', transformOrigin: 'top center' },
+      { opacity: 0, transform: 'scaleY(.94)', transformOrigin: 'top center' }
+    ], {
+      duration: Math.min(210, tabTransitionTime('--tab-exit-duration', 250)),
+      easing: getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-ease').trim() || 'ease-out'
+    });
+    var finishClose = function () {
+      month.open = false;
+      state.assignmentMonthOpen = '';
+      month.removeAttribute('data-closing');
+    };
+    animation.finished.then(finishClose, finishClose);
+  }, true);
+
+  document.addEventListener('click', function (event) {
+    var target = event.target.closest('[data-action]');
+    if (!target) {
+      if (state.groupAddOpen && !event.target.closest('.group-add-menu-wrap')) {
+        state.groupAddOpen = false;
+        state.groupMemberSearch = '';
+        render();
+      }
+      return;
+    }
+    var action = target.getAttribute('data-action');
+    if (state.groupAddOpen && !target.closest('.group-add-menu-wrap')) {
+      state.groupAddOpen = false;
+      state.groupMemberSearch = '';
+    }
+    if (action === 'account-toggle') {
+      cancelPageTabTransition();
+      state.accountOpen = !state.accountOpen;
+      state.accountError = null;
+      renderAccountTransition();
+    } else if (action === 'account-close') {
+      cancelPageTabTransition();
+      state.accountOpen = false;
+      state.accountError = null;
+      renderAccountTransition();
+    } else if (action === 'account-tab') {
+      switchPageTab('account', target.getAttribute('data-tab') || 'profile');
+    } else if (action === 'choose-profile-photo') {
+      var photoInput = document.getElementById('accountPhotoInput');
+      if (photoInput && !state.accountSaving) photoInput.click();
+    } else if (action === 'remove-profile-photo') {
+      state.accountDraft = state.accountDraft || { display_name: state.user.display_name, username: state.user.username, profile_photo: state.user.profile_photo || null };
+      state.accountDraft.profile_photo = null;
+      state.accountPhotoError = null;
+      state.accountNotice = null;
+      render();
+    } else if (action === 'theme') {
+      state.theme=state.theme==='malam'?'gading':'malam';saveAccountPreferences();render();
+    } else if (action === 'language') {
+      state.language=state.language==='id'?'en':'id';saveAccountPreferences();render();
+    } else if (action === 'text-size') {
+      state.largeText=!state.largeText;saveAccountPreferences();render();
+    } else if (action === 'switch-mode') {
+      var bounds=target.getBoundingClientRect();
+      var pointX=event.detail===0?bounds.width/2:event.clientX-bounds.left;
+      var pointY=event.detail===0?bounds.height/2:event.clientY-bounds.top;
+      state.tabRipple={mode:target.getAttribute('data-mode'),x:Math.max(0,Math.min(100,pointX/Math.max(bounds.width,1)*100)),y:Math.max(0,Math.min(100,pointY/Math.max(bounds.height,1)*100))};
+      window.setTimeout(function(){state.tabRipple=null;},520);
+      captureForm();
+      state.authMode = target.getAttribute('data-mode');
+      state.error = null;
+      state.form.password = '';
+      renderAuthTabs();
+    } else if (action === 'pick-role') {
+      state.form.role = target.getAttribute('data-role');
+      render();
+    } else if (action === 'fill-demo') {
+      state.form.username = target.getAttribute('data-username');
+      state.form.password = target.getAttribute('data-password');
+      state.authMode = 'login';
+      state.error = null;
+      render();
+    } else if (action === 'logout') {
+      cancelPageTabTransition();
+      logout();
+    } else if (action === 'refresh') {
+      state.refreshSpinning = true;
+      render();
+      Promise.resolve(refresh()).finally(function () { state.refreshSpinning = false; render(); });
+    } else if (action === 'supervisor-tab') {
+      var nextTab = target.getAttribute('data-tab');
+      if (['overview','roster','groups','ledger','assignments'].indexOf(nextTab) >= 0) {
+        switchPageTab('dashboard', nextTab);
+      }
+    } else if (action === 'participant-tab') {
+      var participantNextTab = target.getAttribute('data-tab');
+      if (['today','ledger','stats'].indexOf(participantNextTab) >= 0) {
+        switchPageTab('participant', participantNextTab);
+        if (participantNextTab === 'stats' && !state.mineStats.data && !state.mineStats.loading) loadMyStats();
+      }
+    } else if (action === 'assignment-group-filter') {
+      var filterGroup = target.getAttribute('data-group') || '';
+      state.assignmentGroupFilter = state.assignmentGroupFilter === filterGroup ? '' : filterGroup;
+      state.assignmentMonthOpen = '';
+      render();
+    } else if (action === 'open-mass-detail') {
+      openMassDetail(target.getAttribute('data-day'), target.getAttribute('data-session'));
+    } else if (action === 'close-mass-detail') {
+      state.massDetail = null;
+      render();
+    } else if (action === 'select-group') {
+      selectGroupWithTransition(target.getAttribute('data-group'));
+    } else if (action === 'toggle-group-add') {
+      state.groupAddOpen = !state.groupAddOpen;
+      state.groupMemberSearch = '';
+      render();
+      if (state.groupAddOpen) {
+        var memberSearch = document.querySelector('.group-add-search');
+        if (memberSearch) memberSearch.focus();
+      }
+    } else if (action === 'change-group-member') {
+      state.groupAddOpen = false;
+      state.groupMemberSearch = '';
+      saveAcolyteGroup(target.getAttribute('data-id'), target.getAttribute('data-group'));
+    } else if (action === 'load-more-mass-detail') {
+      loadMoreMassDetail();
+    } else if (action === 'punch') {
+      punch(target.getAttribute('data-id'), target.getAttribute('data-type'), target.getAttribute('data-session'));
+    } else if (action === 'load-more-history') {
+      if (!state.history.loading && state.history.nextOffset !== null) {
+        loadHistory(state.history.nextOffset, true);
+      }
+    } else if (action === 'clear-ledger-filters') {
+      state.ledgerSearch = '';
+      state.ledgerDateFilter = '';
+      state.ledgerMassFilter = '';
+      state.ledgerNoMatches = false;
+      state.historyParticipant = 'all';
+      if (state.ledgerSearchTimer) window.clearTimeout(state.ledgerSearchTimer);
+      applyLedgerFilters();
+    } else if (action === 'load-more-mine') {
+      if (!state.mine.loading && state.mine.nextOffset !== null) {
+        loadMy(state.mine.nextOffset, true);
+      }
+    } else if (action === 'resolve-open') {
+      state.resolveFor = target.getAttribute('data-id');
+      state.resolveOut = '';
+      state.resolveNote = '';
+      render();
+    } else if (action === 'resolve-cancel') {
+      state.resolveFor = null;
+      state.resolveOut = '';
+      state.resolveNote = '';
+      render();
+    } else if (action === 'resolve-save') {
+      var outInput = document.getElementById('resolveOut');
+      var noteInput = document.getElementById('resolveNote');
+      var iso = '';
+      if (outInput && outInput.value) {
+        var parsed = new Date(outInput.value);
+        if (!isNaN(parsed.getTime())) iso = parsed.toISOString();
+      }
+      var note = noteInput ? noteInput.value.trim() : '';
+      if (!iso) {
+        showToast('Pick the corrected sign-out time.', true);
+        return;
+      }
+      if (note.length < 3) {
+        showToast('Add a short audit note explaining the correction.', true);
+        return;
+      }
+      // Check the correction here so the supervisor gets a plain sentence
+      // instead of a server error code.
+      var openSession = resolveTarget();
+      if (openSession) {
+        var started = Date.parse(openSession.punch_in);
+        if (!isNaN(started) && Date.parse(iso) <= started) {
+          showToast('The corrected sign-out must come after the sign-in at ' + formatTime(openSession.punch_in) + '.', true);
+          return;
+        }
+      }
+      if (Date.parse(iso) > Date.now() + 60000) {
+        showToast('The corrected sign-out cannot be in the future.', true);
+        return;
+      }
+      resolveSession(target.getAttribute('data-id'), iso, note);
+    } else if (action === 'toggle-taps') {
+      state.showTaps = !state.showTaps;
+      render();
+    } else if (action === 'reload-anomalies') {
+      state.anomalies = null;
+      render();
+      loadAnomalies();
+    } else if (action === 'cutoff') {
+      var candidates = cutoffCandidates();
+      var confirmed = !candidates || window.confirm(
+        'Close ' + candidates + ' session' + (candidates === 1 ? '' : 's')
+        + ' that have passed the two-hour limit, using the two-hour mark as sign-out time?'
+        + ' Each closure is recorded in the audit trail.'
+      );
+      if (confirmed) runCutoff(false);
+    }
+  });
+
+  document.addEventListener('keydown', function(event){
+    if(event.key==='Escape'&&state.accountOpen){state.accountOpen=false;renderAccountTransition();var account=document.querySelector('.account-trigger');if(account)account.focus();}
+  });
+
+  document.addEventListener('change', function (event) {
+    if (event.target.id === 'accountPhotoInput') {
+      var file = event.target.files && event.target.files[0];
+      if (!file) return;
+      var photoOwnerId = state.user && state.user.id;
+      state.accountPhotoError = null;
+      readProfilePhoto(file).then(function (photo) {
+        if (!state.user || state.user.id !== photoOwnerId) return;
+        state.accountDraft = state.accountDraft || { display_name: state.user.display_name, username: state.user.username, profile_photo: state.user.profile_photo || null };
+        state.accountDraft.profile_photo = photo;
+        state.accountError = null;
+        state.accountNotice = null;
+        render();
+      }).catch(function (error) {
+        if (!state.user || state.user.id !== photoOwnerId) return;
+        state.accountPhotoError = error.message;
+        render();
+      });
+    } else if (event.target.id === 'accountSeason') {
+      state.season = event.target.value;
+      saveAccountPreferences();
+      render();
+    } else if (event.target.id === 'ledgerFilter') {
+      state.historyParticipant = event.target.value;
+      render();
+    } else if (event.target.id === 'ledgerDateFilter') {
+      state.ledgerDateFilter = event.target.value;
+      applyLedgerFilters();
+    } else if (event.target.id === 'ledgerMassFilter') {
+      state.ledgerMassFilter = event.target.value;
+      applyLedgerFilters();
+    } else if (event.target.id === 'massSessionSelect') {
+      state.massSessionCode = event.target.value;
+      state.roster = null;
+      render();
+      loadRoster();
+    } else if (event.target.classList.contains('group-assignment-select')) {
+      var openMonth = event.target.closest('.assignment-month');
+      state.assignmentMonthOpen = openMonth && openMonth.open ? openMonth.getAttribute('data-assignment-month') : '';
+      saveMassGroupAssignment(event.target.getAttribute('data-assignment-day'), event.target.getAttribute('data-assignment-session'), event.target.value);
+    }
+  });
+
+  document.addEventListener('toggle', function (event) {
+    if (!event.target.classList || !event.target.classList.contains('assignment-month')) return;
+    state.assignmentMonthOpen = event.target.open ? event.target.getAttribute('data-assignment-month') : '';
+    if (event.target.open && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      var content = event.target.querySelector('.table-wrap');
+      if (content && typeof content.animate === 'function') {
+        content.animate([
+          { opacity: 0, transform: 'translateY(var(--space-1))' },
+          { opacity: 1, transform: 'translateY(0)' }
+        ], {
+          duration: Math.min(260, tabTransitionTime('--tab-enter-duration', 350)),
+          easing: getComputedStyle(document.documentElement).getPropertyValue('--tab-transition-ease').trim() || 'ease-out'
+        });
+      }
+    }
+  }, true);
+
+  // Keep the correction form's values across re-renders.
+  document.addEventListener('input', function (event) {
+    if (event.target.id === 'ledgerAcolyteSearch') {
+      state.ledgerSearch = event.target.value;
+      if (state.ledgerSearchTimer) window.clearTimeout(state.ledgerSearchTimer);
+      state.ledgerSearchTimer = window.setTimeout(applyLedgerFilters, 320);
+      return;
+    }
+    if (event.target.matches('[data-roster-search]')) {
+      state.rosterSearch = event.target.value;
+      var query = state.rosterSearch.trim().toLocaleLowerCase();
+      var visibleCount = 0;
+      document.querySelectorAll('.roster-groups .roster-group').forEach(function (group) {
+        var groupCount = 0;
+        group.querySelectorAll('.roster-item').forEach(function (row) {
+          var searchable = row.getAttribute('data-search') || '';
+          var visible = !query || searchable.indexOf(query) >= 0;
+          row.hidden = !visible;
+          if (visible) groupCount += 1;
+        });
+        visibleCount += groupCount;
+        group.hidden = groupCount === 0;
+        var title = group.querySelector('.roster-group-title');
+        if (title) title.textContent = title.getAttribute('data-roster-title') + ' · ' + groupCount;
+      });
+      var empty = document.querySelector('.roster-search-empty');
+      if (empty) empty.hidden = visibleCount > 0;
+      return;
+    }
+    if (event.target.id === 'resolveOut') state.resolveOut = event.target.value;
+    if (event.target.id === 'resolveNote') state.resolveNote = event.target.value;
+    if (event.target.id === 'accountFullName' || event.target.id === 'accountUsername') {
+      state.accountDraft = state.accountDraft || { display_name: state.user.display_name, username: state.user.username, profile_photo: state.user.profile_photo || null };
+      if (event.target.id === 'accountFullName') state.accountDraft.display_name = event.target.value;
+      if (event.target.id === 'accountUsername') state.accountDraft.username = event.target.value;
+      state.accountError = null;
+      state.accountNotice = null;
+    }
+    if (event.target.classList.contains('group-add-search')) {
+      state.groupMemberSearch = event.target.value;
+      var query = event.target.value.trim().toLocaleLowerCase();
+      Array.prototype.forEach.call(document.querySelectorAll('.group-add-option'), function (row) {
+        row.hidden = query && row.getAttribute('data-search').indexOf(query) === -1;
+      });
+      var emptySearch = document.querySelector('.group-add-empty-search');
+      if (emptySearch) emptySearch.hidden = !query || !!document.querySelector('.group-add-option:not([hidden])');
+    }
+  });
+
+  document.addEventListener('submit', function (event) {
+    var form = event.target.closest('[data-form]');
+    if (!form) return;
+    event.preventDefault();
+    if (form.getAttribute('data-form') === 'account-profile') {
+      saveAccountProfile();
+      return;
+    }
+    if (state.submitting) return;
+    submitAuth(form.getAttribute('data-form'));
+  });
+
+  // --- boot ---
+
+  // Keep the running durations of open sessions current, and let a session
+  // that crosses the threshold show its warning without a manual refresh.
+  window.setInterval(function () {
+    if (!state.user || state.booting || state.resolveFor) return;
+    render();
+  }, 30000);
+
+  // The live database has its own cron job. This keeps the static preview
+  // accurate while open and refreshes supervisor anomalies for catch-up.
+  window.setInterval(function () {
+    if (!state.user || state.booting || state.cutoffRunning) return;
+    if (demoEnabled()) {
+      api('cutoff', { method: 'POST' }).then(function (data) {
+        if (data && data.closed) {
+          if (state.user.role === 'supervisor') refresh();
+          else loadMy(0, false);
+        }
+      }).catch(function () {});
+    }
+    if (state.user.role === 'supervisor') loadAnomalies();
+  }, 60000);
+
+  (function boot() {
+    var token = readToken();
+    if (!token) {
+      state.booting = false;
+      render();
+      return;
+    }
+    state.token = token;
+    api('me').then(function (data) {
+      if (!data || !data.user) throw apiError(MESSAGES.invalid_response, 'invalid_response');
+      state.user = data.user;
+      applyAccountPreferences(state.user);
+      state.booting = false;
+      render();
+      return loadRoleData();
+    }, function () {
+      writeToken(null);
+      state.token = null;
+      state.user = null;
+      state.booting = false;
+      render();
+    });
+  })();
+})();
+</script>
+<script type="module" src="/src/misdinar-skyline-mount.tsx"></script>
+</body>
+</html>
+
+

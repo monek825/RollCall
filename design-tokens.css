@@ -1,0 +1,182 @@
+/* RollCall design tokens: the single source of colour, spacing, radius and
+   shadow values. Nothing outside this file may name a colour, a radius, a
+   shadow or a spacing step: components use var() only.
+
+   Gading is the default: warm ivory, cream cards, deep navy ink, sapphire
+   primary. Malam is the candlelit theme: a warm aubergine base, never a cold
+   blue-grey, and never a bright cream slab. */
+
+:root {
+  color-scheme: light;
+
+  /* --- surfaces --- */
+  --bg: #FAF5EA;
+  --surface: #FFFDF7;
+  --border: #E6DCC6;
+
+  /* --- ink --- */
+  --ink: #1D2A4A;
+  --muted: #4A536F;
+
+  /* --- actions --- */
+  --primary: #2F4F9F;
+  --primary-hover: #263F80;
+  --primary-ink: #FFFDF7;
+
+  /* --- liturgical accents --- */
+  --gold: #F2B632;
+  --gold-ink: #1D2A4A;
+  --ruby: #C9475A;
+  --amber: #E39A2D;
+  --emerald: #2F9E7E;
+  --sapphire: #3F6FD1;
+  --amethyst: #8A5CC2;
+  --rose: #E8708A;
+  --teal: #2A9AA8;
+  --duty: #2F9E7E;
+  --signed-out: #D98A1F;
+  --absent: #C94F5D;
+
+  /* --- status pairs (fill, then the ink that sits on it) --- */
+  --duty-fill: #E5F3ED;
+  --duty-ink: #0D5B45;
+  --signed-out-fill: #FBF0D5;
+  --signed-out-ink: #6F4907;
+  --absent-fill: #F9E8E8;
+  --absent-ink: #8B2836;
+  --rose-fill: #F7E8ED;
+  --rose-ink: #853C55;
+  --lavender-fill: #EEE7F5;
+  --lavender-ink: #553C79;
+  --alert-fill: #F9E8E8;
+  --alert-ink: #8B2836;
+  --success-fill: #E5F3ED;
+  --success-ink: #0E4735;
+
+  /* --- liturgical seasons --- */
+  --season-ordinary: #4C9A6A;
+  --season-violet: #7C5CBF;
+  --season-gold: #F2B632;
+  --season-red: #C94F5D;
+  --season-rose: #E8708A;
+
+  /* --- avatars: the initials sit on the jewel, so the ink belongs to it --- */
+  --avatar-ink: #FFFDF7;
+  --avatar-ink-deep: #1D2A4A;
+  --avatar-emerald: #20765D;
+  --avatar-teal: #1D747D;
+
+  /* --- shadows and edges --- */
+  --gold-highlight: #E3A51E;
+  --glass: #252031;
+  --glass-hover: #342D40;
+  --shadow-color: rgba(29, 42, 74, .08);
+  --shadow-primary: rgba(47, 79, 159, .2);
+  --shadow-glass: rgba(0, 0, 0, .2);
+  --shadow-lamp: rgba(47, 158, 126, .18);
+  --white-wash: rgba(255, 255, 255, .45);
+  --white-edge: rgba(255, 255, 255, .75);
+  --focus: #3F6FD1;
+  --mask-ink: #000000;
+  --transparent: transparent;
+
+  /* --- spacing --- */
+  --space-0: 0;
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* --- radii --- */
+  --radius-sm: .5rem;
+  --radius-md: .75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.125rem;
+  --radius-round: 999px;
+  --radius-lancet: 48% 48% var(--radius-lg) var(--radius-lg) / 34% 34% var(--radius-lg) var(--radius-lg);
+  --radius-avatar-arch: 50% 50% var(--radius-sm) var(--radius-sm) / 42% 42% var(--radius-sm) var(--radius-sm);
+  --radius-door: 48% 48% var(--radius-md) var(--radius-md);
+
+  /* --- shadows --- */
+  --shadow-soft: 0 12px 32px var(--shadow-color);
+  --shadow-card: 0 4px 16px var(--shadow-color);
+  --shadow-button: 0 8px 20px var(--shadow-primary);
+  --shadow-pane-inset: inset 0 0 0 4px var(--white-wash);
+  --shadow-lamp-soft: 0 8px 24px var(--shadow-lamp);
+  --shadow-lamp-strong: 0 8px 30px color-mix(in srgb, var(--shadow-lamp) 145%, var(--transparent));
+  --shadow-jewel: 0 8px 24px color-mix(in srgb, var(--pane-color) 22%, var(--transparent));
+  --shadow-pane-lit: var(--shadow-pane-inset), var(--shadow-card);
+  --shadow-pane-unlit: var(--shadow-pane-inset), var(--shadow-card);
+  --shadow-pane-night: var(--shadow-pane-inset), var(--shadow-jewel);
+
+  /* --- type --- */
+  --font-ui: "Plus Jakarta Sans", Arial, sans-serif;
+  --font-display: Fraunces, Georgia, serif;
+  --season-accent: var(--season-ordinary);
+
+  /* --- the theme's own names, used by the components --- */
+  --bg-current: var(--bg);
+  --surface-current: var(--surface);
+  --border-current: var(--border);
+  --ink-current: var(--ink);
+  --muted-current: var(--muted);
+  --primary-current: var(--primary);
+  --card: var(--surface-current);
+  --text: var(--ink-current);
+  --cream: var(--ink-current);
+  --gold-light: var(--gold);
+  --success: var(--duty);
+  --danger: var(--absent);
+  --purple: var(--amethyst);
+  --pane-color: var(--sapphire);
+  --pane-fill: var(--surface-current);
+  --pane-ink: var(--ink-current);
+}
+
+/* --- Malam: warm and candlelit, never cold, never a bright cream slab --- */
+:root[data-theme="malam"] {
+  color-scheme: dark;
+
+  --bg: #1E1A2A;
+  --surface: #2A2435;
+  --border: #51465B;
+  --ink: #F2ECDF;
+  --muted: #C9C1D0;
+  --primary: #829CE3;
+  --primary-hover: #9BAFEA;
+  --primary-ink: #1E1A2A;
+
+  --lavender-fill: #3A3047;
+  --lavender-ink: #E4D7F2;
+  --duty-fill: #243E39;
+  --duty-ink: #B1E1CC;
+  --signed-out-fill: #453722;
+  --signed-out-ink: #FFE2A3;
+  --absent-fill: #492D39;
+  --absent-ink: #FFC6CB;
+  --alert-fill: #492D39;
+  --alert-ink: #FFC6CB;
+  --success-fill: #243E39;
+  --success-ink: #B1E1CC;
+
+  --glass: #252031;
+  --glass-hover: #342D40;
+  --white-wash: rgba(255, 255, 255, .025);
+  --white-edge: rgba(255, 255, 255, .28);
+  --shadow-color: rgba(0, 0, 0, .24);
+  --shadow-primary: rgba(130, 156, 227, .2);
+  --shadow-lamp: rgba(47, 158, 126, .2);
+
+  --bg-current: var(--bg);
+  --surface-current: var(--surface);
+  --border-current: var(--border);
+  --ink-current: var(--ink);
+  --muted-current: var(--muted);
+  --primary-current: var(--primary);
+}
