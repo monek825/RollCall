@@ -16,8 +16,8 @@
 
   var TOKEN_KEY = 'attendance.sessionToken';
   var DEMO_KEY = 'rollcall.demo-data';
-  var DEMO_REWARD_RESET_KEY = 'rollcall.reward-reset-20261228';
-  var DEMO_ACCOUNT_CLEANUP_KEY = 'rollcall.account-cleanup-20261228';
+  var DEMO_REWARD_RESET_KEY = 'rollcall.reward-reset-20261228-v2';
+  var DEMO_ACCOUNT_CLEANUP_KEY = 'rollcall.account-cleanup-20261228-v2';
   var GROUP_ASSIGNMENT_KEY = 'rollcall.mass-group-assignments';
 
   var MESSAGES = {
@@ -409,14 +409,19 @@
     function fail(code, status, detail) { var err = apiError(resolveMessage(code), code, status); err.detail = detail || {}; return Promise.reject(err); }
     function page(rows) { var offset = Number((options.params || {}).offset || 0), sorted = rows.slice().sort(function(a,b){return b.punch_in.localeCompare(a.punch_in)}), items=sorted.slice(offset,offset+20); return {items:items,hasMore:offset+items.length<sorted.length,nextOffset:offset+items.length<sorted.length?offset+items.length:null}; }
     var thresholds = {open_session_hours:2,short_session_minutes:1};
-    if (action === 'login' || action === 'register') {
+    if (action === 'login') {
+      var loginUsername = String(body.username || '').trim().toLowerCase();
+      var loginAccount = db.users.find(function(item){return item.username===loginUsername;});
+      if (!loginAccount || !String(body.password || '') || loginAccount.password !== String(body.password || '')) return fail('invalid_credentials',401);
+      return Promise.resolve({token:loginAccount.id,user:{id:loginAccount.id,username:loginAccount.username,display_name:loginAccount.display_name,role:loginAccount.role,profile_photo:loginAccount.profile_photo||null}});
+    }
+    if (action === 'register') {
       var username = String(body.username || '').trim().toLowerCase(), account = db.users.find(function(item){return item.username===username;});
-      if (action === 'register') {
-        if (!/^[a-z0-9_]{3,32}$/.test(username)) return fail('invalid_username',400);
-        if (account) return fail('username_taken',409);
-        account = {id:'demo-'+(window.crypto&&crypto.randomUUID?crypto.randomUUID():String(Date.now())),username:username,display_name:String(body.display_name||username),role:body.role==='supervisor'?'supervisor':'participant',password:String(body.password||''),demo_registered:true};
-        db.users.push(account); saveDemoData(db);
-      } else if (!account || !String(body.password||'') || account.password !== String(body.password||'')) return fail('invalid_credentials',401);
+      if (!/^[a-z0-9_]{3,32}$/.test(username)) return fail('invalid_username',400);
+      if (account) return fail('username_taken',409);
+      if (!String(body.password || '')) return fail('invalid_password',400);
+      account = {id:'demo-'+(window.crypto&&crypto.randomUUID?crypto.randomUUID():String(Date.now())),username:username,display_name:String(body.display_name||username),role:body.role==='supervisor'?'supervisor':'participant',password:String(body.password||''),demo_registered:true};
+      db.users.push(account); saveDemoData(db);
       return Promise.resolve({token:account.id,user:{id:account.id,username:account.username,display_name:account.display_name,role:account.role,profile_photo:account.profile_photo||null}});
     }
     if (action === 'me') return user ? Promise.resolve({user:{id:user.id,username:user.username,display_name:user.display_name,role:user.role,profile_photo:user.profile_photo||null},thresholds:thresholds}) : fail('login_required',401);
