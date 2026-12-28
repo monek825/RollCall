@@ -358,27 +358,10 @@
   }
   function ensureDemoGroupMembers(data) {
     var changed = false;
-    var cleanupKey = 'rollcall-demo-unassigned-cleanup-v1';
-    try {
-      if (localStorage.getItem(cleanupKey) !== 'done') {
-        var removedIds = data.users.filter(function (user) {
-          return user.role === 'participant' && String(user.id).indexOf('demo-') === 0 && !/^[A-H]$/.test(user.group_code || '');
-        }).map(function (user) { return user.id; });
-        if (removedIds.length) {
-          data.users = data.users.filter(function (user) { return removedIds.indexOf(user.id) === -1; });
-          data.attendance = (data.attendance || []).filter(function (record) { return removedIds.indexOf(record.participant_id) === -1; });
-          changed = true;
-        }
-        localStorage.setItem(cleanupKey, 'done');
-      }
-    } catch (e) { /* keep preview usable when storage is unavailable */ }
     DEMO_GROUP_MEMBERS.forEach(function (sample) {
       var account = data.users.find(function (user) { return user.username === sample.username; });
       if (!account) {
         data.users.push({ id: 'demo-group-' + sample.group_code.toLowerCase(), username: sample.username, display_name: sample.display_name, role: 'participant', password: 'participant123', group_code: sample.group_code });
-        changed = true;
-      } else if (!account.group_code) {
-        account.group_code = sample.group_code;
         changed = true;
       }
     });
@@ -1509,7 +1492,7 @@
       return '<button type="button" class="group-selector-card' + (selected ? ' is-selected' : '') + '" data-action="select-group" data-group="' + group + '" aria-pressed="' + selected + '"><span>' + (idLanguage ? 'Kelompok ' : 'Group ') + group + '</span><strong>' + counts[group] + '</strong><small>' + (idLanguage ? 'Misdinar' : 'members') + '</small></button>';
     }).join('');
     var members = participants.filter(function (member) { return member.group_code === selectedGroup; });
-    var available = participants.filter(function (member) { return /^[A-H]$/.test(member.group_code || '') && member.group_code !== selectedGroup; }).sort(function (a, b) { return a.display_name.localeCompare(b.display_name); });
+    var available = participants.filter(function (member) { return member.group_code !== selectedGroup; }).sort(function (a, b) { return a.display_name.localeCompare(b.display_name); });
     function memberRow(member, isMember) {
       var saving = state.pendingGroupMember === member.id;
       var sourceGroup = member.group_code || '';
