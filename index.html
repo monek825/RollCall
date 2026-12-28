@@ -1484,11 +1484,14 @@
       return '<details class="assignment-month" data-assignment-month="' + month.key + '"' + (state.assignmentMonthOpen === month.key ? ' open' : '') + '><summary>' + month.label + ' · ' + monthEntries.length + (idLanguage?' Misa':' Masses') + '</summary>'
         + '<div class="table-wrap"><table><thead><tr><th scope="col">' + (idLanguage?'Tanggal':'Date') + '</th><th scope="col">' + (idLanguage?'Waktu':'Time') + '</th><th scope="col">' + (idLanguage?'Lokasi':'Site') + '</th><th scope="col">' + (idLanguage?'Kelompok':'Group') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div></details>';
     }).join('');
+    var visibleAssignments = WEEKEND_GROUP_ASSIGNMENTS.filter(function (entry) {
+      return !state.assignmentGroupFilter || groupForMass(entry.day, entry.session_id) === state.assignmentGroupFilter;
+    });
     return '<section class="card weekend-assignments"><div class="spread"><div><h2 class="section-title">' + (idLanguage?'Penugasan kelompok · ':'Group assignments · ') + months.map(function (month) { return month.label; }).join('–') + '</h2><p class="muted-note">' + (idLanguage?'Pilih kelompok untuk mengubah penugasan demo Misa Sabtu dan Minggu.':'Choose a group to update the demo assignments for Saturday and Sunday Masses.') + '</p></div><span class="assignment-total">' + WEEKEND_GROUP_ASSIGNMENTS.length + (idLanguage?' Misa':' Masses') + '</span></div>'
       + '<div class="group-counts" aria-label="' + (idLanguage?'Jumlah penugasan per kelompok':'Assignments per group') + '">' + groupCounts + '</div>'
       + (state.assignmentGroupFilter ? '<p class="assignment-filter-note" role="status">' + (idLanguage ? 'Misa untuk Kelompok ' + state.assignmentGroupFilter + ' · ketuk lagi untuk menghapus filter.' : 'Masses assigned to Group ' + state.assignmentGroupFilter + ' · click it again to clear the filter.') + '</p>' : '')
       + (state.groupAssignmentError ? '<div class="alert alert-error" role="alert">' + esc(state.groupAssignmentError) + '</div>' : '')
-      + monthLists + '</section>';
+      + (visibleAssignments.length ? monthLists : '<div class="empty">' + (state.assignmentGroupFilter ? (idLanguage ? 'Tidak ada Misa mendatang untuk kelompok ini bulan ini.' : 'No upcoming Masses are assigned to this group this month.') : (idLanguage ? 'Tidak ada Misa akhir pekan tersisa bulan ini. Jadwal bulan berikutnya diperbarui pada tanggal 1.' : 'No weekend Masses remain this month. Next month’s schedule refreshes on the 1st.')) + '</div>') + '</section>';
   }
 
   function renderGroupMembershipManager(participants) {
