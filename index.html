@@ -250,6 +250,7 @@
     ,rewardClaimingId: ''
     ,rewardPopId: ''
     ,rewardCelebration: false
+    ,rewardCelebrationClosing: false
     ,rewardCelebrationTimer: null
     ,selectedGroup: 'A'
     ,groupAddOpen: false
@@ -867,20 +868,33 @@
       state.serviceRewardPoints = Number(data && data.points) || state.serviceRewardPoints + (data && data.claimed ? 1 : 0);
       state.rewardPopId = attendanceId;
       state.rewardCelebration = true;
+      state.rewardCelebrationClosing = false;
       if (state.rewardCelebrationTimer) window.clearTimeout(state.rewardCelebrationTimer);
       render();
       var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       state.rewardCelebrationTimer = setTimeout(function () {
-        state.rewardPopId = '';
-        state.rewardCelebration = false;
-        state.rewardCelebrationTimer = null;
-        render();
+        closeRewardCelebration();
       }, reducedMotion ? 1800 : 3000);
     }).catch(function (error) {
       state.rewardClaimingId = '';
       render();
       showToast(error.message || MESSAGES.request_failed, true);
     });
+  }
+
+  function closeRewardCelebration() {
+    if (!state.rewardCelebration || state.rewardCelebrationClosing) return;
+    if (state.rewardCelebrationTimer) window.clearTimeout(state.rewardCelebrationTimer);
+    state.rewardCelebrationClosing = true;
+    render();
+    var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    state.rewardCelebrationTimer = setTimeout(function () {
+      state.rewardCelebration = false;
+      state.rewardCelebrationClosing = false;
+      state.rewardCelebrationTimer = null;
+      state.rewardPopId = '';
+      render();
+    }, reducedMotion ? 80 : 650);
   }
 
   function refresh() {
@@ -1881,14 +1895,14 @@
       var size = 7 + (index % 4) * 3;
       return '<i class="reward-burst-particle" style="--burst-angle:' + angle + 'deg;--burst-distance:' + distance + 'px;--burst-delay:' + delay + 'ms;--burst-size:' + size + 'px" aria-hidden="true"></i>';
     }).join('');
-    return '<div class="reward-celebration" data-action="dismiss-reward-celebration" role="dialog" aria-modal="true" aria-labelledby="reward-celebration-title">'
+    return '<div class="reward-celebration' + (state.rewardCelebrationClosing ? ' is-closing' : '') + '" data-action="dismiss-reward-celebration" role="dialog" aria-modal="true" aria-labelledby="reward-celebration-title" aria-describedby="reward-celebration-copy">'
       + '<div class="reward-celebration-wash" aria-hidden="true"></div><div class="reward-celebration-content">'
       + '<p class="reward-celebration-kicker">' + (id ? 'MELAYANI DENGAN KASIH' : 'SERVING WITH CARE') + '</p>'
       + '<div class="reward-burst" aria-hidden="true"><div class="reward-burst-ring"></div><div class="reward-burst-particles">' + particles + '</div><div class="reward-burst-medallion"><span>✦</span></div></div>'
       + '<p class="reward-celebration-plus" aria-hidden="true">+1</p><h2 id="reward-celebration-title">' + (id ? 'Satu pelayanan berarti.' : 'One more moment of service.') + '</h2>'
-      + '<p class="reward-celebration-copy">' + (id ? 'Terima kasih sudah hadir dan melayani. Poin pelayananmu bertambah.' : 'Thank you for showing up and serving. Your service points have grown.') + '</p>'
+      + '<p class="reward-celebration-copy" id="reward-celebration-copy">' + (id ? 'Terima kasih sudah hadir dan melayani. Poin pelayananmu bertambah.' : 'Thank you for showing up and serving. Your service points have grown.') + '</p>'
       + '<div class="reward-celebration-total"><span aria-hidden="true">✦</span> ' + state.serviceRewardPoints + (id ? ' poin pelayanan' : ' service points') + '</div>'
-      + '<button type="button" class="reward-celebration-close" data-action="dismiss-reward-celebration">' + (id ? 'Lanjutkan' : 'Continue') + '</button>'
+      + '<span class="reward-celebration-close-hint">' + (id ? 'Ketuk di mana saja untuk menutup' : 'Click anywhere to close') + '</span>'
       + '</div></div>';
   }
 
@@ -2706,11 +2720,7 @@
     }
     var action = target.getAttribute('data-action');
     if (action === 'dismiss-reward-celebration') {
-      if (state.rewardCelebrationTimer) window.clearTimeout(state.rewardCelebrationTimer);
-      state.rewardCelebrationTimer = null;
-      state.rewardCelebration = false;
-      state.rewardPopId = '';
-      render();
+      closeRewardCelebration();
       return;
     }
     if (state.groupAddOpen && !target.closest('.group-add-menu-wrap')) {
@@ -2889,7 +2899,7 @@
   });
 
   document.addEventListener('keydown', function(event){
-    if(event.key==='Escape'&&state.rewardCelebration){if(state.rewardCelebrationTimer)window.clearTimeout(state.rewardCelebrationTimer);state.rewardCelebrationTimer=null;state.rewardCelebration=false;state.rewardPopId='';render();return;}
+    if(event.key==='Escape'&&state.rewardCelebration){closeRewardCelebration();return;}
     if(event.key==='Escape'&&state.accountOpen){state.accountOpen=false;renderAccountTransition();var account=document.querySelector('.account-trigger');if(account)account.focus();}
   });
 

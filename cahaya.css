@@ -72,6 +72,7 @@
   --focus: #3F6FD1;
   --reward-celebration-duration: 3000ms;
   --reward-burst-duration: 1250ms;
+  --reward-exit-duration: 650ms;
   --reward-content-delay: 180ms;
   --mask-ink: #000000;
   --avatar-emerald: #20765D;
@@ -708,8 +709,9 @@ body[data-theme="malam"] .participant-empty > span { color: var(--night-gold-ink
 @media (max-width: 520px) { .participant-activity-row { grid-template-columns: auto minmax(0,1fr); gap: var(--space-3); } .participant-activity-actions { grid-column: 2; align-items: flex-start; } .participant-reward-summary { justify-content: flex-start; } .participant-activity-warning { grid-column: 2; } .participant-week-chart { gap: var(--space-1); padding-inline: var(--space-2); } .participant-day-label, .participant-day-count { font-size: .78rem; } .participant-insight-grid { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .service-point-claim, .service-point-claimed.is-celebrating, .service-point-claimed.is-celebrating::after, .claim-spinner { animation: none; transition: none; } }
 
-.reward-celebration { position: fixed; z-index: 1000; inset: 0; display: grid; overflow: hidden; place-items: center; padding: var(--space-5); background: color-mix(in srgb, var(--night-page) 93%, var(--gold)); color: var(--night-text); cursor: pointer; isolation: isolate; animation: reward-screen-in 360ms cubic-bezier(.16,1,.3,1) both; }
-.reward-celebration-wash { position: absolute; inset: -20%; z-index: -1; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--gold) 22%, var(--night-page)) 0%, color-mix(in srgb, var(--season-accent) 11%, var(--night-page)) 34%, var(--night-page) 72%); animation: reward-wash-bloom 1400ms ease-out both; }
+.reward-celebration { position: fixed; z-index: 1000; inset: 0; display: grid; overflow: hidden; place-items: center; padding: var(--space-5); background: color-mix(in srgb, var(--night-page) 93%, var(--gold)); color: var(--night-text); cursor: pointer; isolation: isolate; animation: reward-screen-in 520ms cubic-bezier(.16,1,.3,1) both; }
+.reward-celebration-wash { position: absolute; inset: -20%; z-index: -1; overflow: hidden; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--gold) 25%, var(--night-page)) 0%, color-mix(in srgb, var(--season-accent) 12%, var(--night-page)) 34%, var(--night-page) 72%); animation: reward-wash-bloom 1650ms cubic-bezier(.16,1,.3,1) both; }
+.reward-celebration-wash::before { position: absolute; inset: 0; background: repeating-conic-gradient(from 0deg at 50% 50%, color-mix(in srgb, var(--night-gold-ink) 13%, var(--transparent)) 0deg 1.3deg, var(--transparent) 1.3deg 15deg); content: ''; mask-image: radial-gradient(circle, var(--mask-ink) 0%, color-mix(in srgb, var(--mask-ink) 48%, var(--transparent)) 42%, var(--transparent) 76%); animation: reward-rays-turn 11s linear infinite, reward-rays-arrive 1050ms cubic-bezier(.16,1,.3,1) both; }
 .reward-celebration-content { display: grid; justify-items: center; width: min(100%, 36rem); text-align: center; cursor: default; animation: reward-content-in 700ms cubic-bezier(.16,1,.3,1) var(--reward-content-delay) both; }
 .reward-celebration-kicker { margin: 0; color: var(--night-gold-ink); font-size: .78rem; font-weight: 800; letter-spacing: .2em; }
 .reward-burst { position: relative; display: grid; width: min(64vw, 19rem); aspect-ratio: 1; place-items: center; margin: var(--space-2) var(--space-0) calc(var(--space-3) * -1); }
@@ -727,18 +729,32 @@ body[data-theme="malam"] .participant-empty > span { color: var(--night-gold-ink
 .reward-celebration h2 { margin: var(--space-3) var(--space-0) var(--space-2); color: var(--night-text); font: 700 clamp(1.6rem, 5vw, 2.35rem)/1.12 var(--font-display); }
 .reward-celebration-copy { max-width: 29rem; margin: 0; color: var(--night-muted); font-size: 1.05rem; line-height: 1.65; }
 .reward-celebration-total { display: inline-flex; align-items: center; gap: var(--space-2); margin-top: var(--space-5); padding: var(--space-3) var(--space-5); border: 1px solid color-mix(in srgb, var(--night-gold-ink) 55%, var(--night-border)); border-radius: var(--radius-round); background: color-mix(in srgb, var(--gold) 19%, var(--night-surface)); color: var(--night-gold-ink); font-weight: 750; font-variant-numeric: tabular-nums; box-shadow: 0 0 1.5rem color-mix(in srgb, var(--gold) 12%, var(--transparent)); }
-.reward-celebration-close { min-height: 2.8rem; margin-top: var(--space-5); padding: var(--space-2) var(--space-5); border: 1px solid color-mix(in srgb, var(--night-gold-ink) 42%, var(--night-border)); border-radius: var(--radius-round); background: color-mix(in srgb, var(--night-surface) 82%, var(--gold)); color: var(--night-text); font: 650 1rem var(--font-ui); cursor: pointer; transition: transform var(--motion-fast), background var(--motion-fast); }
-.reward-celebration-close:hover { transform: translateY(-1px); background: color-mix(in srgb, var(--gold) 24%, var(--night-surface)); }
-.reward-celebration-close:focus-visible { outline: 3px solid var(--night-gold-ink); outline-offset: 4px; }
-@keyframes reward-screen-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes reward-wash-bloom { from { opacity: .3; transform: scale(.74); } 70% { opacity: 1; } to { opacity: 1; transform: scale(1); } }
+.reward-celebration-close-hint { margin-top: var(--space-5); padding: var(--space-2) var(--space-4); border: 1px solid color-mix(in srgb, var(--night-border) 88%, var(--night-gold-ink)); border-radius: var(--radius-round); background: color-mix(in srgb, var(--night-surface) 76%, var(--night-page)); color: var(--night-muted); font-size: .88rem; }
+.reward-celebration.is-closing { animation: reward-screen-out var(--reward-exit-duration) cubic-bezier(.7,0,.84,0) both; }
+.reward-celebration.is-closing .reward-celebration-wash { animation: reward-wash-out var(--reward-exit-duration) ease-in both; }
+.reward-celebration.is-closing .reward-celebration-wash::before { animation: reward-rays-out var(--reward-exit-duration) ease-in both; }
+.reward-celebration.is-closing .reward-celebration-content { animation: reward-content-out 520ms cubic-bezier(.4,0,1,1) both; }
+.reward-celebration.is-closing .reward-burst-ring { animation: reward-final-flare 480ms cubic-bezier(.12,.72,.22,1) both; }
+.reward-celebration.is-closing .reward-burst-medallion { animation: reward-medallion-out 420ms cubic-bezier(.4,0,1,1) both; }
+.reward-celebration.is-closing .reward-burst-particle { animation: reward-particle-out 480ms cubic-bezier(.12,.72,.22,1) calc(var(--burst-delay) / 3) both; }
+@keyframes reward-screen-in { 0% { opacity: 0; } 18% { opacity: 1; } 27% { opacity: .78; } 100% { opacity: 1; } }
+@keyframes reward-screen-out { 0% { opacity: 1; } 34% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes reward-wash-bloom { 0% { opacity: .12; transform: scale(.56) rotate(-12deg); } 46% { opacity: 1; } 76% { transform: scale(1.08) rotate(3deg); } 100% { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes reward-wash-out { from { opacity: 1; transform: scale(1) rotate(0); } to { opacity: .16; transform: scale(1.32) rotate(9deg); } }
+@keyframes reward-rays-turn { to { transform: rotate(360deg) scale(1.04); } }
+@keyframes reward-rays-arrive { from { opacity: 0; transform: scale(.18) rotate(-24deg); } 38% { opacity: 1; } to { opacity: .75; transform: scale(1) rotate(0); } }
+@keyframes reward-rays-out { from { opacity: .75; transform: scale(1) rotate(0); } to { opacity: 0; transform: scale(1.35) rotate(12deg); } }
 @keyframes reward-content-in { from { opacity: 0; transform: translateY(var(--space-4)) scale(.96); } 70% { opacity: 1; } to { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes reward-ring-bloom { 0% { opacity: 0; transform: scale(.12) rotate(-30deg); } 23% { opacity: .95; } 76% { opacity: .72; } 100% { opacity: 0; transform: scale(3.15) rotate(22deg); } }
 @keyframes reward-particle-flight { 0% { opacity: 0; transform: rotate(var(--burst-angle)) translateY(0) rotate(calc(var(--burst-angle) * -1)) scale(.2); } 17% { opacity: 1; } 72% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--burst-angle)) translateY(calc(var(--burst-distance) * -1)) rotate(calc(var(--burst-angle) * -1)) scale(.65); } }
 @keyframes reward-medallion-arrive { 0% { opacity: 0; transform: scale(.15) rotate(-45deg); } 68% { opacity: 1; transform: scale(1.22) rotate(8deg); } 84% { transform: scale(.94) rotate(-3deg); } 100% { opacity: 1; transform: scale(1) rotate(0); } }
 @keyframes reward-plus-land { 0% { opacity: 0; transform: translateY(var(--space-4)) scale(.45); } 62% { opacity: 1; transform: translateY(calc(var(--space-1) * -1)) scale(1.14); } 100% { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes reward-final-flare { 0% { opacity: 0; transform: scale(.25); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(3.7); } }
+@keyframes reward-content-out { 0% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); } 28% { transform: translateY(calc(var(--space-2) * -1)) scale(1.025); filter: blur(0); } 100% { opacity: 0; transform: translateY(var(--space-5)) scale(.88); filter: blur(var(--space-1)); } }
+@keyframes reward-medallion-out { 0% { opacity: 1; transform: scale(1) rotate(0); } 28% { opacity: 1; transform: scale(1.24) rotate(8deg); } 100% { opacity: 0; transform: scale(.08) rotate(85deg); } }
+@keyframes reward-particle-out { 0% { opacity: 0; transform: scale(.2) rotate(var(--burst-angle)) translateY(0) rotate(calc(var(--burst-angle) * -1)); } 30% { opacity: 1; } 100% { opacity: 0; transform: scale(.6) rotate(var(--burst-angle)) translateY(calc(var(--burst-distance) * -1.18)) rotate(calc(var(--burst-angle) * -1)); } }
 @media (max-width: 520px) { .reward-celebration { padding: var(--space-4); } .reward-burst { width: min(72vw, 17rem); } .reward-celebration-copy { font-size: .98rem; } }
-@media (prefers-reduced-motion: reduce) { .reward-celebration, .reward-celebration-wash, .reward-celebration-content, .reward-burst-ring, .reward-burst-particle, .reward-burst-medallion, .reward-celebration-plus { animation: none; } .reward-celebration { opacity: 1; } .reward-burst-ring { opacity: .7; transform: scale(2.2); } .reward-burst-particle { opacity: .85; transform: rotate(var(--burst-angle)) translateY(calc(var(--burst-distance) * -1)) rotate(calc(var(--burst-angle) * -1)); } .reward-burst-medallion, .reward-celebration-plus { opacity: 1; transform: none; } .reward-celebration-close { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .service-point-claim, .service-point-claimed.is-celebrating, .service-point-claimed.is-celebrating::after, .claim-spinner, .reward-celebration, .reward-celebration-wash, .reward-celebration-wash::before, .reward-celebration-content, .reward-burst-ring, .reward-burst-particle, .reward-burst-medallion, .reward-celebration-plus { animation: none; } .reward-celebration { opacity: 1; } .reward-burst-ring { opacity: .7; transform: scale(2.2); } .reward-burst-particle { opacity: .85; transform: rotate(var(--burst-angle)) translateY(calc(var(--burst-distance) * -1)) rotate(calc(var(--burst-angle) * -1)); } .reward-burst-medallion, .reward-celebration-plus { opacity: 1; transform: none; } .reward-celebration.is-closing .reward-celebration-content { animation: reward-content-out 80ms ease-in both; } }
 @media (max-width: 920px) {
   .dashboard-shell { grid-template-columns: 13rem minmax(0, 1fr); gap: var(--space-4); padding-inline: var(--space-4); }
   .dashboard-sidebar { padding-inline: var(--space-2); }
