@@ -1406,7 +1406,7 @@
         + '<div><span>' + (idLanguage ? 'Ukuran huruf' : 'Font size') + '</span><button type="button" class="settings-choice" data-action="text-size">' + (state.largeText ? 'A+' : 'A') + '</button></div>'
         + '<div><label for="accountSeason">' + (idLanguage ? 'Warna masa liturgi' : 'Liturgical accent') + '</label><select id="accountSeason" class="season-select"><option value="auto"' + (state.season === 'auto' ? ' selected' : '') + '>Auto</option><option value="ordinary"' + (state.season === 'ordinary' ? ' selected' : '') + '>Ordinary Time</option><option value="advent"' + (state.season === 'advent' ? ' selected' : '') + '>Advent</option><option value="christmas"' + (state.season === 'christmas' ? ' selected' : '') + '>Christmas</option><option value="lent"' + (state.season === 'lent' ? ' selected' : '') + '>Lent</option><option value="easter"' + (state.season === 'easter' ? ' selected' : '') + '>Easter</option><option value="pentecost"' + (state.season === 'pentecost' ? ' selected' : '') + '>Pentecost</option><option value="rose"' + (state.season === 'rose' ? ' selected' : '') + '>Gaudete / Laetare</option></select></div></div>';
     }
-    return '<main class="container account-settings-page" id="account-settings"><div class="account-page-heading"><div><p class="dashboard-eyebrow">' + (idLanguage ? 'AKUN MISDINAR ST. RAFAEL' : 'MISDINAR ST. RAFAEL ACCOUNT') + '</p><h1>' + (idLanguage ? 'Pengaturan akun' : 'Settings') + '</h1><p>' + (idLanguage ? 'Profil Anda dan tampilan RollCall.' : 'Your profile and how RollCall looks.') + '</p></div><button type="button" class="btn btn-ghost btn-sm" data-action="account-close">' + (idLanguage ? 'Kembali ke dashboard' : 'Back to dashboard') + '</button></div>'
+    return '<main class="container account-settings-page" id="account-settings"><div class="account-page-heading"><div><p class="dashboard-eyebrow">' + (idLanguage ? 'AKUN MISDINAR ST. RAFAEL' : 'MISDINAR ST. RAFAEL ACCOUNT') + '</p><h1>' + (idLanguage ? 'Pengaturan akun' : 'Settings') + '</h1></div><button type="button" class="btn btn-ghost btn-sm" data-action="account-close">' + (idLanguage ? 'Kembali ke dashboard' : 'Back to dashboard') + '</button></div>'
       + '<div class="account-settings-layout"><nav class="account-settings-nav" aria-label="' + (idLanguage ? 'Pengaturan akun' : 'Account settings') + '">' + nav + '</nav><section class="account-settings-card" aria-label="' + tabs.find(function (tab) { return tab.key === selected; }).label + '"><div class="account-tab-content">' + content + '</div></section><button type="button" class="account-signout" data-action="logout">' + (idLanguage ? 'Keluar' : 'Sign out') + '</button></div></main>';
   }
 
@@ -1610,10 +1610,10 @@
         ? (idLanguage ? 'Keluarkan ' + member.display_name + ' dari kelompok ' + selectedGroup : 'Remove ' + member.display_name + ' from group ' + selectedGroup)
         : (idLanguage ? 'Tambahkan ' + member.display_name + ' ke kelompok ' + selectedGroup : 'Add ' + member.display_name + ' to group ' + selectedGroup);
       if (isMember) {
-        return '<div class="group-member-row"><div class="who-cell">' + acolyteAvatarMarkup(member,idLanguage) + '<div><div class="roster-name roster-name-with-group"><span>' + esc(member.display_name) + '</span><button type="button" class="group-member-icon group-member-remove" data-action="change-group-member" data-id="' + esc(member.id) + '" data-group="" aria-label="' + esc(aria) + '" title="' + esc(aria) + '"' + (state.pendingGroupMember ? ' disabled' : '') + '><span aria-hidden="true">−</span></button>' + acolyteGroupChipMarkup(member,idLanguage) + '</div><div class="roster-meta">@' + esc(member.username) + '</div></div></div></div>';
+        return '<div class="group-member-row"><div class="who-cell">' + acolyteAvatarMarkup(member,idLanguage) + '<div><div class="roster-name roster-name-with-group"><span>' + esc(member.display_name) + '</span><button type="button" class="group-member-icon group-member-remove" data-action="change-group-member" data-id="' + esc(member.id) + '" data-group="" aria-label="' + esc(aria) + '" title="' + esc(aria) + '"' + (state.pendingGroupMember ? ' disabled' : '') + '><span aria-hidden="true">−</span></button></div><div class="roster-meta">@' + esc(member.username) + '</div></div></div></div>';
       }
       var searchText = (member.display_name + ' ' + member.username + ' ' + (sourceGroup ? (idLanguage ? 'Kelompok ' : 'Group ') + sourceGroup : '')).toLocaleLowerCase();
-      return '<div class="group-add-option" role="listitem" data-search="' + esc(searchText) + '"><div class="who-cell">' + acolyteAvatarMarkup(member,idLanguage) + '<div><div class="roster-name roster-name-with-group"><span>' + esc(member.display_name) + '</span>' + acolyteGroupChipMarkup(member,idLanguage) + '</div><div class="roster-meta">@' + esc(member.username) + '</div></div></div><button type="button" class="group-member-icon group-member-add" data-action="change-group-member" data-id="' + esc(member.id) + '" data-group="' + targetGroup + '" aria-label="' + esc(aria) + '" title="' + esc(aria) + '"' + (state.pendingGroupMember ? ' disabled' : '') + '><span aria-hidden="true">' + (saving ? '…' : '+') + '</span></button></div>';
+      return '<div class="group-add-option" role="listitem" data-search="' + esc(searchText) + '"><div class="who-cell">' + acolyteAvatarMarkup(member,idLanguage) + '<div><div class="roster-name roster-name-with-group"><span>' + esc(member.display_name) + '</span></div><div class="roster-meta">@' + esc(member.username) + '</div></div></div><button type="button" class="group-member-icon group-member-add" data-action="change-group-member" data-id="' + esc(member.id) + '" data-group="' + targetGroup + '" aria-label="' + esc(aria) + '" title="' + esc(aria) + '"' + (state.pendingGroupMember ? ' disabled' : '') + '><span aria-hidden="true">' + (saving ? '…' : '+') + '</span></button></div>';
     }
     var currentRows = members.map(function (member) { return memberRow(member, true); }).join('');
     var availableRows = available.map(function (member) { return memberRow(member, false); }).join('');
@@ -1760,11 +1760,11 @@
     var currentTab = tabs.find(function (tab) { return tab.key === state.supervisorTab; }) || tabs[0];
     state.supervisorTab = currentTab.key;
     var names = {
-      overview: [idLanguage ? 'Ringkasan koordinator' : 'Coordinator dashboard', idLanguage ? 'Ikhtisar aktivitas dan akses cepat.' : 'A clear overview of activity and quick access.'],
-      roster: [idLanguage ? 'Daftar Misdinar' : 'Misdinar roster', idLanguage ? 'Pantau kehadiran berdasarkan sesi Misa hari ini.' : 'Review attendance by today’s Mass session.'],
-      groups: [idLanguage ? 'Anggota kelompok' : 'Group members', idLanguage ? 'Kelola anggota untuk kelompok A sampai H.' : 'Manage members across groups A through H.'],
-      ledger: [idLanguage ? 'Ledger kehadiran' : 'Attendance ledger', idLanguage ? 'Telusuri riwayat kehadiran dan durasi.' : 'Browse attendance history and durations.'],
-      assignments: [idLanguage ? 'Penugasan kelompok' : 'Group assignments', idLanguage ? 'Atur kelompok yang melayani setiap Misa.' : 'Assign groups to each Mass service.']
+      overview: idLanguage ? 'Ringkasan koordinator' : 'Coordinator dashboard',
+      roster: idLanguage ? 'Daftar Misdinar' : 'Misdinar roster',
+      groups: idLanguage ? 'Anggota kelompok' : 'Group members',
+      ledger: idLanguage ? 'Ledger kehadiran' : 'Attendance ledger',
+      assignments: idLanguage ? 'Penugasan kelompok' : 'Group assignments'
     };
     var panel = '';
     if (state.rosterError && currentTab.key !== 'assignments' && currentTab.key !== 'ledger') {
@@ -1781,7 +1781,7 @@
     }).join('');
     var demoBanner = demoEnabled() ? '<div class="demo-box demo-banner"><h4>' + (idLanguage ? 'Mode pratinjau · absensi contoh tersimpan hanya di browser ini' : 'Preview mode · sample attendance is saved only in this browser') + '</h4></div>' : '';
     return '<main class="dashboard-shell"><aside class="dashboard-sidebar"><p class="dashboard-sidebar-label">' + (idLanguage ? 'Menu' : 'Menu') + '</p><nav class="dashboard-nav" aria-label="' + (idLanguage ? 'Navigasi dashboard' : 'Dashboard navigation') + '">' + nav + '</nav><div class="dashboard-sidebar-footer"><span class="dashboard-sidebar-mark" aria-hidden="true">✦</span><span>' + (idLanguage ? 'Pelayanan dengan kasih' : 'Serving with care') + '</span></div></aside>'
-      + '<div class="dashboard-main"><div class="dashboard-topbar"><div data-tab-transition-heading><p class="dashboard-eyebrow">' + (idLanguage ? 'Ruang koordinator' : 'Coordinator workspace') + '</p><h1>' + names[currentTab.key][0] + '</h1><p>' + names[currentTab.key][1] + '</p></div><span class="dashboard-date">' + esc(formatDay(jakartaDayKey())) + '</span></div>'
+      + '<div class="dashboard-main"><div class="dashboard-topbar"><div data-tab-transition-heading><p class="dashboard-eyebrow">' + (idLanguage ? 'Ruang koordinator' : 'Coordinator workspace') + '</p><h1>' + names[currentTab.key] + '</h1></div><span class="dashboard-date">' + esc(formatDay(jakartaDayKey())) + '</span></div>'
       + demoBanner + '<section class="dashboard-view" aria-label="' + currentTab.label + '">' + panel + '</section></div></main>';
   }
 
@@ -1798,9 +1798,9 @@
     var currentTab = tabs.find(function (tab) { return tab.key === state.participantTab; }) || tabs[0];
     state.participantTab = currentTab.key;
     var names = {
-      today: [id ? 'Aktivitas hari ini' : 'Today’s activities', id ? 'Lihat pelayanan dan kehadiran Anda hari ini.' : 'See your serving and attendance for today.'],
-      ledger: [id ? 'Ledger Anda' : 'Your ledger', id ? 'Riwayat kehadiran dan durasi pelayanan Anda.' : 'Your attendance history and serving hours.'],
-      stats: [id ? 'Statistik pelayanan' : 'Serving stats', id ? 'Rayakan setiap pelayanan dan kebiasaan baik Anda.' : 'Celebrate your service and the patterns you are building.']
+      today: id ? 'Aktivitas hari ini' : 'Today’s activities',
+      ledger: id ? 'Ledger Anda' : 'Your ledger',
+      stats: id ? 'Statistik pelayanan' : 'Serving stats'
     };
     var panel = '';
     if (currentTab.key === 'today') {
@@ -1836,7 +1836,7 @@
     }).join('');
     var demoBanner = demoEnabled() ? '<div class="demo-box demo-banner"><h4>' + (id ? 'Mode pratinjau · absensi contoh tersimpan hanya di browser ini' : 'Preview mode · sample attendance is saved only in this browser') + '</h4></div>' : '';
     return '<main class="dashboard-shell"><aside class="dashboard-sidebar"><p class="dashboard-sidebar-label">' + (id ? 'Menu' : 'Menu') + '</p><nav class="dashboard-nav" aria-label="' + (id ? 'Navigasi dashboard Misdinar' : 'Misdinar dashboard navigation') + '">' + nav + '</nav><div class="dashboard-sidebar-footer"><span class="dashboard-sidebar-mark" aria-hidden="true">✦</span><span>' + (id ? 'Melayani dengan kasih' : 'Serving with care') + '</span></div></aside>'
-      + '<div class="dashboard-main"><div class="dashboard-topbar"><div data-tab-transition-heading><p class="dashboard-eyebrow">' + (id ? 'RUANG MISDINAR' : 'MISDINAR WORKSPACE') + '</p><h1>' + names[currentTab.key][0] + '</h1><p>' + names[currentTab.key][1] + '</p></div><span class="dashboard-date">' + esc(formatDay(jakartaDayKey())) + '</span></div>'
+      + '<div class="dashboard-main"><div class="dashboard-topbar"><div data-tab-transition-heading><p class="dashboard-eyebrow">' + (id ? 'RUANG MISDINAR' : 'MISDINAR WORKSPACE') + '</p><h1>' + names[currentTab.key] + '</h1></div><span class="dashboard-date">' + esc(formatDay(jakartaDayKey())) + '</span></div>'
       + demoBanner + '<section class="dashboard-view" aria-label="' + esc(currentTab.label) + '">' + panel + '</section></div></main>';
   }
 
