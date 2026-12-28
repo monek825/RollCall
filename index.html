@@ -6,7 +6,7 @@
 <meta name="description" content="RollCall · Misdinar St. Rafael · Attendance for Paroki Kelapa Gading.">
 <title>RollCall · Misdinar St. Rafael</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./cahaya.css?v=claim-close-20261228">
+<link rel="stylesheet" href="./cahaya.css?v=auth-field-errors-20261229">
 </head>
 <body>
 <div id="app"><div class="loading"><div class="spinner"></div>Opening the ledger…</div></div>
@@ -22,6 +22,7 @@
 
   var MESSAGES = {
     invalid_credentials: 'Username or password is incorrect.',
+    incorrect_password: 'Password is incorrect.',
     username_taken: 'That username is already taken. Try another one.',
     invalid_username: 'Username must be 3-32 characters: lowercase letters, numbers, or underscores.',
     invalid_password: 'Password must be at least 8 characters.',
@@ -203,6 +204,7 @@
     token: null,
     authMode: 'login',
     form: { username: '', password: '', displayName: '', role: 'participant' },
+    authFieldErrors: { username: false, password: false },
     error: null,
     submitting: false,
     roster: null,
@@ -412,7 +414,8 @@
     if (action === 'login') {
       var loginUsername = String(body.username || '').trim().toLowerCase();
       var loginAccount = db.users.find(function(item){return item.username===loginUsername;});
-      if (!loginAccount || !String(body.password || '') || loginAccount.password !== String(body.password || '')) return fail('invalid_credentials',401);
+      if (!loginAccount) return fail('invalid_credentials',401);
+      if (!String(body.password || '') || loginAccount.password !== String(body.password || '')) return fail('incorrect_password',401);
       return Promise.resolve({token:loginAccount.id,user:{id:loginAccount.id,username:loginAccount.username,display_name:loginAccount.display_name,role:loginAccount.role,profile_photo:loginAccount.profile_photo||null}});
     }
     if (action === 'register') {
@@ -1148,9 +1151,9 @@
         + '<input id="displayName" name="displayName" maxlength="64" autocomplete="name" placeholder="e.g. Budi Santoso" value="' + esc(state.form.displayName) + '"></div>';
     }
     fields += '<div class="form-group"><label for="username">Username</label>'
-      + '<input id="username" name="username" maxlength="32" autocomplete="username" placeholder="username" value="' + esc(state.form.username) + '"></div>';
+      + '<input id="username" name="username" maxlength="32" autocomplete="username" placeholder="username" class="auth-input' + (state.authFieldErrors.username ? ' auth-input-error' : '') + '" aria-invalid="' + !!state.authFieldErrors.username + '" value="' + esc(state.form.username) + '"></div>';
     fields += '<div class="form-group"><label for="password">Password</label>'
-      + '<input id="password" name="password" type="password" maxlength="200" autocomplete="' + (registering ? 'new-password' : 'current-password') + '" placeholder="' + (registering ? 'At least 8 characters' : 'Your password') + '" value="' + esc(state.form.password) + '"></div>';
+      + '<input id="password" name="password" type="password" maxlength="200" autocomplete="' + (registering ? 'new-password' : 'current-password') + '" placeholder="' + (registering ? 'At least 8 characters' : 'Your password') + '" class="auth-input' + (state.authFieldErrors.password ? ' auth-input-error' : '') + '" aria-invalid="' + !!state.authFieldErrors.password + '" value="' + esc(state.form.password) + '"></div>';
     if (registering) {
       fields += '<div class="role-grid">'
         + '<button type="button" class="role-option' + (state.form.role === 'participant' ? ' active' : '') + '" data-action="pick-role" data-role="participant">'
@@ -2624,6 +2627,7 @@
     captureForm();
     state.submitting = true;
     state.error = null;
+    state.authFieldErrors = { username: false, password: false };
     render();
     var request = mode === 'register'
       ? api('register', {
@@ -2666,6 +2670,14 @@
       state.submitting = false;
       state.error = error.message || MESSAGES.request_failed;
       state.form.password = '';
+      if (mode === 'login' && error.code === 'incorrect_password') {
+        state.authFieldErrors = { username: false, password: true };
+      } else if (mode === 'login' && error.code === 'invalid_credentials') {
+        state.form.username = '';
+        state.authFieldErrors = { username: true, password: true };
+      } else {
+        state.authFieldErrors = { username: false, password: false };
+      }
       render();
     });
   }
@@ -2786,6 +2798,7 @@
       captureForm();
       state.authMode = target.getAttribute('data-mode');
       state.error = null;
+      state.authFieldErrors = { username: false, password: false };
       state.form.password = '';
       renderAuthTabs();
     } else if (action === 'pick-role') {
@@ -2796,6 +2809,7 @@
       state.form.password = target.getAttribute('data-password');
       state.authMode = 'login';
       state.error = null;
+      state.authFieldErrors = { username: false, password: false };
       render();
     } else if (action === 'logout') {
       cancelPageTabTransition();
@@ -2988,6 +3002,16 @@
 
   // Keep the correction form's values across re-renders.
   document.addEventListener('input', function (event) {
+    if (event.target.id === 'username' || event.target.id === 'password') {
+      var authField = event.target.id;
+      state.form[authField] = event.target.value;
+      if (state.authFieldErrors[authField]) {
+        state.authFieldErrors[authField] = false;
+        event.target.classList.remove('auth-input-error');
+        event.target.setAttribute('aria-invalid', 'false');
+      }
+      return;
+    }
     if (event.target.id === 'ledgerAcolyteSearch') {
       state.ledgerSearch = event.target.value;
       if (state.ledgerSearchTimer) window.clearTimeout(state.ledgerSearchTimer);
