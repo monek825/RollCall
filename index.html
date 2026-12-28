@@ -38,6 +38,8 @@
     invalid_punch_out: 'The corrected sign-out time is not valid.',
     punch_out_before_punch_in: 'The corrected sign-out must come after the sign-in.',
     record_not_open: 'That session is already closed, so there is nothing to correct.',
+    activity_not_eligible: 'This activity needs a completed sign-out and at least one minute to earn a point.',
+    invalid_attendance_id: 'That activity could not be identified.',
     login_required: 'Your session expired. Please sign in again.',
     forbidden: 'Your account does not have access to that.',
     database_request_failed: 'The attendance service is temporarily unavailable. Please try again.',
@@ -243,6 +245,10 @@
     ,massDetail: null
     ,pendingGroupMember: ''
     ,groupMemberError: null
+    ,serviceRewardClaims: {}
+    ,serviceRewardPoints: 0
+    ,rewardClaimingId: ''
+    ,rewardPopId: ''
     ,selectedGroup: 'A'
     ,groupAddOpen: false
     ,groupMemberSearch: ''
@@ -358,6 +364,10 @@
   }
   function ensureDemoGroupMembers(data) {
     var changed = false;
+    if (!Array.isArray(data.service_point_claims)) {
+      data.service_point_claims = [];
+      changed = true;
+    }
     DEMO_GROUP_MEMBERS.forEach(function (sample) {
       var account = data.users.find(function (user) { return user.username === sample.username; });
       if (!account) {
@@ -430,6 +440,25 @@
       member.group_code=body.group_code||'';
       saveDemoData(db);
       return Promise.resolve({participant:{id:member.id,username:member.username,display_name:member.display_name,group_code:member.group_code}});
+    }
+    if (action === 'my_service_rewards') {
+      if (user.role !== 'participant') return fail('forbidden',403);
+      var myClaims = db.service_point_claims || [];
+      var ownClaims = myClaims.filter(function (claim) { return claim.participant_id === user.id; });
+      return Promise.resolve({points:ownClaims.length,claimed_attendance_ids:ownClaims.map(function (claim) { return claim.attendance_id; })});
+    }
+    if (action === 'claim_service_point') {
+      if (user.role !== 'participant') return fail('forbidden',403);
+      var activity = db.attendance.find(function (record) { return record.id === body.attendance_id && record.participant_id === user.id; });
+      if (!activity || !activity.punch_out) return fail('activity_not_eligible',400);
+      var activityStart = Date.parse(activity.punch_in), activityEnd = Date.parse(activity.punch_out);
+      if (isNaN(activityStart) || isNaN(activityEnd) || activityEnd - activityStart < thresholds.short_session_minutes * 60000) return fail('activity_not_eligible',400);
+      var storedClaims = db.service_point_claims || (db.service_point_claims = []);
+      var existingClaim = storedClaims.find(function (claim) { return claim.attendance_id === activity.id; });
+      if (!existingClaim) storedClaims.push({attendance_id:activity.id,participant_id:user.id,claimed_at:new Date().toISOString()});
+      saveDemoData(db);
+      var currentClaims = storedClaims.filter(function (claim) { return claim.participant_id === user.id; });
+      return Promise.resolve({claimed:!existingClaim,attendance_id:activity.id,points:currentClaims.length});
     }
     if (action === 'history') return user.role==='supervisor' ? Promise.resolve(page(db.attendance.filter(function(r){var params=options.params||{},ids=(params.participant_ids||'').split(',').filter(Boolean);return (!params.participant_id||r.participant_id===params.participant_id)&&(!ids.length||ids.indexOf(r.participant_id)>=0)&&(!params.day||r.day===params.day)&&(!params.mass_session||r.mass_session===params.mass_session);}))) : fail('forbidden',403);
     if (action === 'my_attendance') return Promise.resolve(page(db.attendance.filter(function(r){return r.participant_id===user.id;})));
@@ -715,7 +744,7 @@
     if (state.user.role === 'supervisor') {
       jobs.push(loadRoster(), loadHistory(0, false), loadAnomalies(), loadMassGroupAssignments());
     } else {
-      jobs.push(loadMy(0, false));
+      jobs.push(loadMy(0, false), loadServiceRewards());
     }
     return Promise.all(jobs);
   }
@@ -814,12 +843,47 @@
     });
   }
 
+  function loadServiceRewards() {
+    return api('my_service_rewards').then(function (data) {
+      state.serviceRewardPoints = Number(data && data.points) || 0;
+      state.serviceRewardClaims = {};
+      (data && data.claimed_attendance_ids || []).forEach(function (id) { state.serviceRewardClaims[id] = true; });
+    }, function () {
+      state.serviceRewardPoints = 0;
+      state.serviceRewardClaims = {};
+    });
+  }
+
+  function claimServicePoint(attendanceId) {
+    var record = (state.mine.items || []).find(function (item) { return item.id === attendanceId; });
+    if (!record || !record.punch_out || isAccidentalTap(record) || state.rewardClaimingId || state.serviceRewardClaims[attendanceId]) return Promise.resolve();
+    state.rewardClaimingId = attendanceId;
+    render();
+    return api('claim_service_point', { method: 'POST', body: { attendance_id: attendanceId } }).then(function (data) {
+      state.rewardClaimingId = '';
+      state.serviceRewardClaims[attendanceId] = true;
+      state.serviceRewardPoints = Number(data && data.points) || state.serviceRewardPoints + (data && data.claimed ? 1 : 0);
+      state.rewardPopId = attendanceId;
+      render();
+      showToast(state.language === 'id' ? 'Pelayanan dicatat · +1 poin ✦' : 'Service saved · +1 point ✦', false);
+      var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      setTimeout(function () {
+        state.rewardPopId = '';
+        if (!reducedMotion) render();
+      }, reducedMotion ? 250 : 850);
+    }).catch(function (error) {
+      state.rewardClaimingId = '';
+      render();
+      showToast(error.message || MESSAGES.request_failed, true);
+    });
+  }
+
   function refresh() {
     if (!state.user) return Promise.resolve();
     if (state.user.role === 'supervisor') {
       return Promise.all([loadRoster(), loadHistory(0, false), loadAnomalies(), loadMassGroupAssignments()]);
     }
-    var jobs = [loadMy(0, false)];
+    var jobs = [loadMy(0, false), loadServiceRewards()];
     if (state.participantTab === 'stats' || state.mineStats.data) jobs.push(loadMyStats());
     return Promise.all(jobs);
   }
@@ -1699,9 +1763,17 @@
       var activityRows = todayRecords.map(function (record) {
         var active = !record.punch_out;
         var sessionName = massSessionLabel(record.mass_session, record.day);
-        return '<article class="participant-activity-row"><div class="participant-activity-mark" aria-hidden="true">' + (active ? '◉' : '✓') + '</div><div class="participant-activity-main"><h3>' + esc(sessionName) + '</h3><p>' + esc(formatAssignmentDay(record.day)) + ' · ' + (id ? 'Masuk' : 'Signed in') + ' ' + esc(formatTime(record.punch_in)) + (record.punch_out ? ' · ' + (id ? 'Pulang' : 'Signed out') + ' ' + esc(formatTime(record.punch_out)) : '') + '</p><small>' + (id ? 'Durasi pelayanan' : 'Serving time') + ': ' + esc(displayDuration(record)) + '</small></div><span class="status ' + (active ? 'status-inside' : 'status-done') + '">' + (active ? (id ? 'Bertugas' : 'On duty') : (id ? 'Selesai' : 'Completed')) + '</span>' + (isMissingSignOut(record) ? '<div class="participant-activity-warning"><span class="flag flag-missing">' + (id ? 'Keluar otomatis dalam 2 jam' : 'Automatic sign-out in 2 hours') + '</span></div>' : '') + '</article>';
+        var claimed = !!state.serviceRewardClaims[record.id];
+        var eligible = !!record.punch_out && !isAccidentalTap(record);
+        var claimAction = eligible
+          ? (claimed
+            ? '<span class="service-point-claimed' + (state.rewardPopId === record.id ? ' is-celebrating' : '') + '" role="status"><span aria-hidden="true">✦</span> ' + (id ? '+1 poin diklaim' : '+1 point claimed') + '</span>'
+            : '<button type="button" class="service-point-claim" data-action="claim-service-point" data-id="' + esc(record.id) + '"' + (state.rewardClaimingId ? ' disabled' : '') + '>' + (state.rewardClaimingId === record.id ? '<span class="claim-spinner" aria-hidden="true"></span>' + (id ? 'Menyimpan…' : 'Saving…') : '<span aria-hidden="true">✦</span> ' + (id ? 'Klaim +1 poin' : 'Claim +1 point')) + '</button>')
+          : '';
+        var status = '<span class="status ' + (active ? 'status-inside' : 'status-done') + '">' + (active ? (id ? 'Bertugas' : 'On duty') : (id ? 'Selesai' : 'Completed')) + '</span>';
+        return '<article class="participant-activity-row"><div class="participant-activity-mark" aria-hidden="true">' + (active ? '◉' : '✓') + '</div><div class="participant-activity-main"><h3>' + esc(sessionName) + '</h3><p>' + esc(formatAssignmentDay(record.day)) + ' · ' + (id ? 'Masuk' : 'Signed in') + ' ' + esc(formatTime(record.punch_in)) + (record.punch_out ? ' · ' + (id ? 'Pulang' : 'Signed out') + ' ' + esc(formatTime(record.punch_out)) : '') + '</p><small>' + (id ? 'Durasi pelayanan' : 'Serving time') + ': ' + esc(displayDuration(record)) + '</small></div><div class="participant-activity-actions">' + status + claimAction + '</div>' + (isMissingSignOut(record) ? '<div class="participant-activity-warning"><span class="flag flag-missing">' + (id ? 'Keluar otomatis dalam 2 jam' : 'Automatic sign-out in 2 hours') + '</span></div>' : '') + '</article>';
       }).join('');
-      panel = '<section class="card participant-activities"><div class="spread"><div><p class="dashboard-eyebrow">' + (id ? 'KEHADIRAN' : 'ATTENDANCE') + '</p><h2 class="section-title section-title-compact">' + esc(formatDay(todayKey)) + '</h2></div>' + (streak ? '<span class="streak-badge">🔥 ' + streak + (id ? ' hari berturut-turut' : ' day streak') + '</span>' : '') + '</div>'
+      panel = '<section class="card participant-activities"><div class="spread"><div><p class="dashboard-eyebrow">' + (id ? 'KEHADIRAN' : 'ATTENDANCE') + '</p><h2 class="section-title section-title-compact">' + esc(formatDay(todayKey)) + '</h2></div><div class="participant-reward-summary">' + (streak ? '<span class="streak-badge">🔥 ' + streak + (id ? ' hari berturut-turut' : ' day streak') + '</span>' : '') + '<span class="service-point-total" aria-label="' + state.serviceRewardPoints + (id ? ' poin pelayanan terkumpul' : ' service points earned') + '"><span aria-hidden="true">✦</span> ' + state.serviceRewardPoints + (id ? ' poin' : ' points') + '</span></div></div>'
         + (state.mine.loading && !items.length ? '<div class="loading"><div class="spinner"></div>' + (id ? 'Memuat aktivitas…' : 'Loading activities…') + '</div>' : activityRows || '<div class="participant-empty"><span aria-hidden="true">✦</span><strong>' + (id ? 'Hari yang masih lapang' : 'A little room in today’s story') + '</strong><p>' + (id ? 'Belum ada kehadiran yang tercatat hari ini. Supervisor akan mencatat saat Anda melayani.' : 'No attendance has been recorded today. A supervisor will record it when you serve.') + '</p></div>')
         + '</section>';
     } else if (currentTab.key === 'ledger') {
@@ -2510,6 +2582,10 @@
       state.user = data.user;
       applyAccountPreferences(state.user);
       clearAccountEditingState();
+      state.serviceRewardClaims = {};
+      state.serviceRewardPoints = 0;
+      state.rewardClaimingId = '';
+      state.rewardPopId = '';
       state.supervisorTab = 'overview';
       state.participantTab = 'today';
       state.form.password = '';
@@ -2537,6 +2613,10 @@
     state.token = null;
     state.user = null;
     clearAccountEditingState();
+    state.serviceRewardClaims = {};
+    state.serviceRewardPoints = 0;
+    state.rewardClaimingId = '';
+    state.rewardPopId = '';
     applyAccountPreferences(null);
     state.supervisorTab = 'overview';
     state.participantTab = 'today';
@@ -2712,6 +2792,8 @@
       if (!state.mine.loading && state.mine.nextOffset !== null) {
         loadMy(state.mine.nextOffset, true);
       }
+    } else if (action === 'claim-service-point') {
+      claimServicePoint(target.getAttribute('data-id'));
     } else if (action === 'resolve-open') {
       state.resolveFor = target.getAttribute('data-id');
       state.resolveOut = '';
