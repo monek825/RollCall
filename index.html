@@ -6,7 +6,7 @@
 <meta name="description" content="RollCall · Misdinar St. Rafael · Attendance for Paroki Kelapa Gading.">
 <title>RollCall · Misdinar St. Rafael</title>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./cahaya.css?v=ledger-filter-layout-20261229">
+<link rel="stylesheet" href="./cahaya.css?v=vertical-icon-menu-20261229">
 </head>
 <body>
 <div id="app"><div class="loading"><div class="spinner"></div>Opening the ledger…</div></div>
@@ -1777,7 +1777,7 @@
     var nav = tabs.map(function (tab) {
       var selected = currentTab.key === tab.key;
       var badge = tab.key === 'roster' && roster ? '<span class="dashboard-nav-count">' + roster.participants.length + '</span>' : '';
-      return '<button type="button" class="dashboard-nav-item' + (selected ? ' is-active' : '') + '" data-action="supervisor-tab" data-tab="' + tab.key + '"' + (selected ? ' aria-current="page"' : '') + '><span class="dashboard-nav-icon">' + tab.icon + '</span><span>' + tab.label + '</span>' + badge + '</button>';
+      return '<button type="button" class="dashboard-nav-item' + (selected ? ' is-active' : '') + '" data-action="supervisor-tab" data-tab="' + tab.key + '" aria-label="' + esc(tab.label) + '"' + (selected ? ' aria-current="page"' : '') + '><span class="dashboard-nav-icon">' + tab.icon + '</span><span class="dashboard-nav-label" aria-hidden="true">' + tab.label + '</span>' + badge + '</button>';
     }).join('');
     var demoBanner = demoEnabled() ? '<div class="demo-box demo-banner"><h4>' + (idLanguage ? 'Mode pratinjau · absensi contoh tersimpan hanya di browser ini' : 'Preview mode · sample attendance is saved only in this browser') + '</h4></div>' : '';
     return '<main class="dashboard-shell"><aside class="dashboard-sidebar"><p class="dashboard-sidebar-label">' + (idLanguage ? 'Menu' : 'Menu') + '</p><nav class="dashboard-nav" aria-label="' + (idLanguage ? 'Navigasi dashboard' : 'Dashboard navigation') + '">' + nav + '</nav><div class="dashboard-sidebar-footer"><span class="dashboard-sidebar-mark" aria-hidden="true">✦</span><span>' + (idLanguage ? 'Pelayanan dengan kasih' : 'Serving with care') + '</span></div></aside>'
@@ -1832,7 +1832,7 @@
     var nav = tabs.map(function (tab) {
       var selected = currentTab.key === tab.key;
       var badge = tab.key === 'ledger' && state.mine.items.length ? '<span class="dashboard-nav-count">' + state.mine.items.length + (state.mine.hasMore ? '+' : '') + '</span>' : '';
-      return '<button type="button" class="dashboard-nav-item' + (selected ? ' is-active' : '') + '" data-action="participant-tab" data-tab="' + tab.key + '"' + (selected ? ' aria-current="page"' : '') + '><span class="dashboard-nav-icon">' + tab.icon + '</span><span>' + tab.label + '</span>' + badge + '</button>';
+      return '<button type="button" class="dashboard-nav-item' + (selected ? ' is-active' : '') + '" data-action="participant-tab" data-tab="' + tab.key + '" aria-label="' + esc(tab.label) + '"' + (selected ? ' aria-current="page"' : '') + '><span class="dashboard-nav-icon">' + tab.icon + '</span><span class="dashboard-nav-label" aria-hidden="true">' + tab.label + '</span>' + badge + '</button>';
     }).join('');
     var demoBanner = demoEnabled() ? '<div class="demo-box demo-banner"><h4>' + (id ? 'Mode pratinjau · absensi contoh tersimpan hanya di browser ini' : 'Preview mode · sample attendance is saved only in this browser') + '</h4></div>' : '';
     return '<main class="dashboard-shell"><aside class="dashboard-sidebar"><p class="dashboard-sidebar-label">' + (id ? 'Menu' : 'Menu') + '</p><nav class="dashboard-nav" aria-label="' + (id ? 'Navigasi dashboard Misdinar' : 'Misdinar dashboard navigation') + '">' + nav + '</nav><div class="dashboard-sidebar-footer"><span class="dashboard-sidebar-mark" aria-hidden="true">✦</span><span>' + (id ? 'Melayani dengan kasih' : 'Serving with care') + '</span></div></aside>'
