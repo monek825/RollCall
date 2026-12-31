@@ -300,3 +300,18 @@ textarea { font: inherit; width: 100%; padding: 14px 16px; border: 1.5px solid #
 .slot.came b { min-width: 0; padding-right: 8px; font-size: 1.0625rem; white-space: nowrap; }
 .came-list { width: 100%; max-height: min(420px, 52dvh); overflow-y: auto; text-align: left; }
 .came-list .duties { max-height: none; margin: 8px 0 18px; }
+
+/* A computer: the top runs across the whole window, what you read and press stays one column in the middle. */
+@media (min-width: 760px) {
+  .screen, .screen.wide { max-width: none; }
+  .top { padding-inline: calc(50% - 340px); }
+  .pad { padding-inline: calc(50% - 340px); }
+  .me .say, .login #gate, .login > .switch, .deep .say { width: 100%; max-width: 480px; margin-inline: auto; }
+  /* The church fills one half from top to bottom, the words the other */
+  .photo-page { flex-direction: row; }
+  .photo-page .picture { flex: 1 1 50%; }
+  .photo-page .say { flex: 1 1 50%; align-content: center; justify-items: center; padding: 40px; }
+  .photo-page .say .big { width: 100%; max-width: 400px; }
+  .photo-page h1 { font-size: 2.75rem; }
+  .sheet { margin: auto; border-radius: 24px; }
+}
