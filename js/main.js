@@ -2,9 +2,9 @@ import { api, hasToken, setToken } from './api.js';
 import { demoEnabled } from './demo.js';
 import { errorText, esc, toUsername } from './text.js';
 import { icon } from './art.js';
-import { avatar, closeSheet, hideToast, openSheet, toast } from './ui.js';
-import { childScreen, claimStars, drawQr, loadChild, resetChild } from './child.js';
-import { connect, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters } from './coordinator.js';
+import { avatar, closeSheet, hideToast, openSheet, showTabs, toast } from './ui.js';
+import { CHILD_TABS, childScreen, claimStars, drawQr, loadChild, resetChild } from './child.js';
+import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters } from './coordinator.js';
 import { readPhoto } from './photo.js';
 
 const REFRESH_MS = 60000;
@@ -18,7 +18,7 @@ const isCoordinator = () => state.user?.role === 'supervisor';
 
 function loginScreen() {
   const demo = demoEnabled() ? '<div class="demo"><button type="button" class="plain" data-do="demo" data-id="siti">Contoh Siti</button><button type="button" class="plain" data-do="demo" data-id="kakak">Contoh Kakak</button></div>' : '';
-  return `<main class="screen login"><img class="logo" src="./img/logo-misdinar.png" width="660" height="536" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
+  return `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt="" fetchpriority="high"></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
     <form data-form="login" novalidate>${state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : ''}
     <label>Nama<input name="name" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(state.name)}"></label>
     <label>Sandi<span class="secret"><input name="password" type="password" autocomplete="current-password"><button type="button" data-do="peek" aria-label="Lihat sandi">${icon('eye')}</button></span></label>
@@ -28,16 +28,28 @@ function loginScreen() {
 
 function meScreen() {
   const { user } = state;
-  return `<div class="picture"><label class="photo">${avatar(user, 'xxl')}<span class="round">${icon('camera')}</span><input type="file" accept="image/png,image/jpeg,image/webp" data-input="photo" aria-label="Ganti foto"></label></div>
-    <div class="say"><h1>${esc(user.display_name)}</h1><button type="button" class="big quiet" data-do="logout">Keluar</button>
-    <img class="parish" src="./img/logo-paroki.webp" width="466" height="406" alt="Paroki Kelapa Gading"></div>`;
+  return `<div class="deep banner"></div><label class="photo">${avatar(user, 'xxl')}<span class="round">${icon('camera')}</span><input type="file" accept="image/png,image/jpeg,image/webp" data-input="photo" aria-label="Ganti foto"></label>
+    <div class="say"><h1>${esc(user.display_name)}</h1>${user.group_code ? `<p>Kelompok ${esc(user.group_code)}</p>` : ''}<button type="button" class="big quiet" data-do="logout">Keluar</button></div>
+    <img class="parish" src="./img/logo-paroki.webp" width="466" height="406" alt="Paroki Kelapa Gading">`;
+}
+
+let shown = { html: '', page: '' };
+/** Leaves an unchanged page alone, so the minute refresh never restarts a movement. Pages only move in when they are new. */
+function draw(html) {
+  if (state.user && html === shown.html) return;
+  app.innerHTML = html;
+  const page = [state.user?.id, state.tab, app.querySelector('h1')?.textContent, !!app.querySelector('.tile')].join();
+  app.classList.toggle('enter', page !== shown.page);
+  shown = { html, page };
 }
 
 function render() {
   const active = document.activeElement?.dataset?.key;
   const caret = document.activeElement?.selectionStart;
-  if (!state.user) app.innerHTML = loginScreen();
-  else app.innerHTML = isCoordinator() ? coordinatorScreen(state.tab, meScreen()) : childScreen(state.tab, meScreen());
+  const { user, tab } = state;
+  if (!user) draw(loginScreen());
+  else draw(isCoordinator() ? coordinatorScreen(tab, meScreen()) : childScreen(tab, meScreen(), user));
+  showTabs(user && (isCoordinator() ? COORDINATOR_TABS : CHILD_TABS), tab);
   const search = app.querySelector('.search');
   if (search?.value) filterNames(search.value);
   if (!active) return;

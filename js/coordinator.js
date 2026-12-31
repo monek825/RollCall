@@ -6,9 +6,9 @@ import { clock, clockOf, errorText, esc, firstName, shortDate, toUsername, weekd
 import { icon } from './art.js';
 import { readQr } from './qr.js';
 import { openScanner } from './scan.js';
-import { avatar, closeSheet, hideToast, openSheet, tabBar, toast } from './ui.js';
+import { avatar, closeSheet, hideToast, openSheet, toast } from './ui.js';
 
-const TABS = [['roll', 'check', 'Absen'], ['rota', 'calendar', 'Jadwal'], ['kids', 'people', 'Anak'], ['me', 'person', 'Saya']];
+export const COORDINATOR_TABS = [['roll', 'check', 'Absen'], ['rota', 'calendar', 'Jadwal'], ['kids', 'people', 'Anak'], ['me', 'person', 'Saya']];
 const SEARCH_FROM = 12;
 const ROTA_STEP = 12;
 const PASSWORD_WORDS = ['kucing', 'kelinci', 'mangga', 'pisang', 'bintang', 'pelangi', 'gajah', 'jerapah', 'semangka', 'kereta', 'lumba', 'matahari'];
@@ -83,7 +83,9 @@ const grid = (kids) => `<div class="grid">${kids.map(tile).join('')}</div>`;
 const searchBox = (count) => (count > SEARCH_FROM
   ? `<input class="search" type="search" data-input="search" data-key="search" placeholder="Cari nama" aria-label="Cari nama" value="${esc(data.query)}">` : '');
 
-const head = (title, text, action = '') => `<header class="top"><div><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}</div>${action}</header>`;
+/** The photo is the church of the Mass in the text. */
+const head = (title, text, action = '', below = '') => `<header class="top deep"><img class="church" src="./img/${/Pegangsaan/.test(text) ? 'pegangsaan' : 'altar'}.webp" alt="">
+  <div class="top-row"><div><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}</div>${action}</div>${below}</header>`;
 const dayPicker = () => `<label class="round day-pick">${icon('calendar')}
   <input type="date" data-input="day" data-key="day" max="${today()}" value="${data.viewDay || today()}" aria-label="Lihat hari lain"></label>`;
 
@@ -114,7 +116,7 @@ function roll() {
   const isAnyoneHere = data.kids.some((kid) => isOpen(statusOf(kid).record));
   const picks = masses.length > 1 ? `<div class="masses">${masses.map((mass) => (
     `<button type="button" class="mass" data-do="mass" data-id="${mass.id}" data-key="mass-${mass.id}" aria-label="${clock(mass.time)} ${esc(mass.site)}" aria-pressed="${mass.id === active.id}">${clock(mass.time)}</button>`)).join('')}</div>` : '';
-  return `${head('Siapa hadir?', `${clock(active.time)} ${esc(active.site)}`, dayPicker())}${picks}
+  return `${head('Siapa hadir?', `${clock(active.time)} ${esc(active.site)}`, dayPicker(), picks)}
     <div class="pad">${data.kids.length ? `<button type="button" class="big scan" data-do="scan" data-key="scan">${icon('qr')}Scan QR</button>` : ''}${showAll ? searchBox(data.kids.length) : ''}
     ${data.kids.length ? grid(shown) : '<p class="hint">Belum ada anak</p><button type="button" class="big" data-do="new-kid">Tambah anak</button>'}
     ${showAll ? '' : '<button type="button" class="big quiet" data-do="show-all" data-key="show-all">Anak lain</button>'}
@@ -345,7 +347,7 @@ export function coordinatorScreen(tab, meScreen) {
   const views = { roll, rota, kids };
   let body = tab === 'me' ? meScreen : '';
   if (!body && !data.kids) body = data.failed ? '<div class="under"><h1>Tidak bisa dimuat</h1><button type="button" class="big" data-do="refresh">Coba lagi</button></div>' : loading();
-  return `<main class="screen wide" data-screen="${tab}">${body || views[tab]()}</main>${tabBar(TABS, tab)}`;
+  return `<main class="screen ${tab === 'me' ? 'me' : 'wide'}" data-screen="${tab}">${body || views[tab]()}</main>`;
 }
 
 export const coordinatorActions = {

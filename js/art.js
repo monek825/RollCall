@@ -15,7 +15,7 @@ const ICONS = {
 };
 export const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${ICONS[name]}</svg>`;
 
-const PARTY_COLOURS = ['#ffc21a', '#1668c7'];
+const PARTY_COLOURS = ['#ffc21a', '#ffffff'];
 export function confetti(count = 18) {
   return Array.from({ length: count }, (_, i) => {
     const angle = (i * 137.5 * Math.PI) / 180;

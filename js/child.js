@@ -5,12 +5,12 @@ import { dayKey, findSession } from './schedule.js';
 import { isDone, isOpen } from './attendance.js';
 import { clock, errorText, esc, firstName, shortDate, weekdayName } from './text.js';
 import { confetti, icon } from './art.js';
-import { tabBar, toast } from './ui.js';
+import { toast } from './ui.js';
 import { qrPicture, qrText } from './qr.js';
 
-const TABS = [['home', 'home', 'Tugas'], ['qr', 'qr', 'QR'], ['stars', 'star', 'Bintang'], ['me', 'person', 'Saya']];
+export const CHILD_TABS = [['home', 'home', 'Tugas'], ['qr', 'qr', 'QR'], ['stars', 'star', 'Bintang'], ['me', 'person', 'Saya']];
 const LOGO = '<img class="logo" src="./img/logo-misdinar.png" width="660" height="536" alt="Misdinar Santo Rafael">';
-const churchPhoto = (site) => `<img class="church ${/Pegangsaan/.test(site) ? '' : 'statue'}" src="./img/${/Pegangsaan/.test(site) ? 'pegangsaan' : 'yakobus'}.webp" width="1000" height="750" alt="${esc(site)}">`;
+const churchPhoto = (site) => `<img class="church" src="./img/${/Pegangsaan/.test(site) ? 'pegangsaan' : 'yakobus'}.webp" alt="${esc(site)}">`;
 
 const empty = { records: [], claimed: new Set(), points: 0, duty: null, claiming: false, failed: false };
 let data = empty;
@@ -40,45 +40,48 @@ export async function loadChild() {
 }
 
 const waitingStars = () => data.records.filter((r) => isDone(r) && !data.claimed.has(r.id));
-const page = (picture, title, text = '', button = '') => `<div class="picture${button || picture.includes('church') ? '' : ' close-by'}">${picture}</div>
+const page = (picture, title, text = '', button = '') => `<div class="picture">${picture}</div>
   <div class="say"><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${button}</div>`;
 
 const SHOW_QR = '<button type="button" class="big" data-do="tab" data-id="qr">Tunjukkan QR</button>';
-const here = () => page(`<span class="mark">${icon('check')}</span>`, 'Kamu hadir!', 'Setelah pulang, ambil bintang');
+const here = (name) => page(`<span class="mark">${icon('check')}</span>`, `Kamu hadir, ${name}!`, 'Setelah pulang, ambil bintang');
 
-function myQr() {
-  if (data.records.some(isOpen)) return here();
-  return page(`<img class="qr" src="${qr}" width="300" height="300" alt="QR kamu">`, 'Tunjukkan ke kakak');
+function myQr(name) {
+  if (data.records.some(isOpen)) return here(name);
+  return page(`<span class="qr-card"><img class="qr" src="${qr}" width="300" height="300" alt="QR kamu"></span>`, 'Tunjukkan ke kakak');
 }
 
-function home() {
+function home(name) {
   if (data.failed && !data.records.length) {
     return page(LOGO, 'Tidak bisa dimuat', '', '<button type="button" class="big" data-do="refresh">Coba lagi</button>');
   }
-  if (data.records.some(isOpen)) return here();
+  if (data.records.some(isOpen)) return here(name);
   const waiting = waitingStars().length;
   if (waiting) {
     return page(`<button type="button" class="star-big" data-do="claim" tabindex="-1" aria-hidden="true">${icon('star')}</button>`, 'Tugas selesai!', '',
-      `<button type="button" class="big" data-do="claim" data-key="claim"${data.claiming ? ' disabled' : ''}>Ambil ${waiting > 1 ? `${waiting} ` : ''}bintang</button>`);
+      `<button type="button" class="big gold" data-do="claim" data-key="claim"${data.claiming ? ' disabled' : ''}>Ambil ${waiting > 1 ? `${waiting} ` : ''}bintang</button>`);
   }
   const session = data.duty && findSession(data.duty.mass_session);
   if (!session) return page(LOGO, 'Belum ada tugas', '', SHOW_QR);
   const { day } = data.duty;
-  const when = day === dayKey() ? 'hari ini' : `${esc(weekdayName(day))}, ${esc(shortDate(day))}`;
-  return page(churchPhoto(session.site), `Kamu tugas ${when}`, `Jam ${clock(session.time)} di ${esc(session.site)}`, SHOW_QR);
+  const when = day === dayKey() ? 'hari ini' : `${esc(weekdayName(day))} ${esc(shortDate(day))}`;
+  return page(churchPhoto(session.site), `${name}, kamu tugas ${when}`, `Jam ${clock(session.time)} di ${esc(session.site)}`, SHOW_QR);
 }
 
 /** One drawn star per earned star, so the picture and the number always agree. */
 function stars() {
   const { points } = data;
-  const drawn = Array.from({ length: Math.max(points, 1) }, () => `<li>${icon('star')}</li>`).join('');
-  return `<div class="picture close-by"><ol class="stars ${points ? '' : 'none'} ${points > 9 ? 'many' : ''}" aria-hidden="true">${drawn}</ol></div>
+  const drawn = Array.from({ length: Math.max(points, 1) }, (_, i) => `<li style="--i:${Math.min(i, 20)}">${icon('star')}</li>`).join('');
+  return `<div class="picture"><ol class="stars ${points ? '' : 'none'} ${points > 9 ? 'many' : ''}" aria-hidden="true">${drawn}</ol></div>
     <div class="say"><h1>${points ? `${points} bintang` : 'Belum ada bintang'}</h1></div>`;
 }
 
-export function childScreen(tab, meScreen) {
-  const body = tab === 'qr' ? myQr() : tab === 'stars' ? stars() : tab === 'me' ? meScreen : home();
-  return `<main class="screen one" data-screen="${tab}">${body}</main>${tabBar(TABS, tab)}`;
+/** Photo pages are white; every other page stands on deep blue with St. Rafael behind it. */
+export function childScreen(tab, meScreen, user) {
+  if (tab === 'me') return `<main class="screen me" data-screen="me">${meScreen}</main>`;
+  const name = esc(firstName(user.display_name));
+  const body = tab === 'qr' ? myQr(name) : tab === 'stars' ? stars() : home(name);
+  return `<main class="screen one ${body.includes('class="church"') ? 'photo-page' : 'deep'}" data-screen="${tab}">${body}</main>`;
 }
 
 /** Takes every waiting star, so a child never loses one by opening the app late. */
@@ -103,8 +106,8 @@ export async function claimStars(user, render) {
 
 function party(earned, user) {
   const root = document.getElementById('party');
-  root.innerHTML = `<dialog class="party" aria-label="Bintang baru"><div class="screen one"><div class="picture"><span class="burst" aria-hidden="true">${confetti()}</span><span class="star-big">${icon('star')}</span></div>
-    <div class="say"><h1>+${earned} bintang</h1><p>Terima kasih, ${esc(firstName(user.display_name))}!</p><button type="button" class="big" data-do="end-party">Lanjut</button></div></div></dialog>`;
+  root.innerHTML = `<dialog class="party" aria-label="Bintang baru"><div class="screen one deep enter"><div class="picture"><span class="burst" aria-hidden="true">${confetti()}</span><span class="star-big">${icon('star')}</span></div>
+    <div class="say"><h1>+${earned} bintang</h1><p>Terima kasih, ${esc(firstName(user.display_name))}!</p><button type="button" class="big gold" data-do="end-party">Lanjut</button></div></div></dialog>`;
   const dialog = root.firstElementChild;
   dialog.addEventListener('close', () => { root.innerHTML = ''; });
   dialog.showModal();

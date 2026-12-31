@@ -8,9 +8,49 @@ export function avatar(person, extra = '') {
   return `<span class="avatar ${extra}" aria-hidden="true">${esc(initials(person.display_name))}</span>`;
 }
 
-export const tabBar = (tabs, current) => `<nav class="tabs" aria-label="Menu">${tabs.map(([key, name, label]) => (
-  `<button type="button" data-do="tab" data-id="${key}" data-key="tab-${key}"${key === current ? ' aria-current="page"' : ''}>${icon(name)}<span>${label}</span></button>`
-)).join('')}</nav>`;
+// --- bottom menu ---
+// Hanz's sign-up tabs: the line slides to the tab under the pointer and takes the width of its
+// label, and a ripple starts where you press. The bar is kept between renders so it can slide.
+const nav = document.getElementById('tabs');
+
+function moveLine(tab = nav.querySelector('[aria-current]')) {
+  const label = tab?.querySelector('span');
+  if (!label) return;
+  const { left, width } = label.getBoundingClientRect();
+  nav.style.setProperty('--line-x', `${left - nav.getBoundingClientRect().left + width / 2}px`);
+  nav.style.setProperty('--line-w', width / 100);
+}
+
+/** Pass null to hide the menu. */
+export function showTabs(tabs, current) {
+  nav.hidden = !tabs;
+  const names = tabs ? tabs.map(([key]) => key).join() : '';
+  if (nav.dataset.names !== names) {
+    nav.dataset.names = names;
+    nav.innerHTML = (tabs || []).map(([key, name, label]) => (
+      `<button type="button" data-do="tab" data-id="${key}" data-key="tab-${key}">${icon(name)}<span>${label}</span></button>`)).join('');
+  }
+  if (nav.querySelector('[aria-current]')?.dataset.id === current) return;
+  for (const tab of nav.children) {
+    if (tab.dataset.id === current) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  moveLine();
+}
+nav.addEventListener('pointerover', (event) => { if (event.pointerType === 'mouse') moveLine(event.target.closest('button') || undefined); });
+nav.addEventListener('pointerleave', () => moveLine());
+nav.addEventListener('pointerdown', (event) => {
+  const tab = event.target.closest('button');
+  if (!tab) return;
+  const box = tab.getBoundingClientRect();
+  tab.style.setProperty('--ripple-x', `${event.clientX - box.left}px`);
+  tab.style.setProperty('--ripple-y', `${event.clientY - box.top}px`);
+  tab.classList.remove('has-ripple');
+  void tab.offsetWidth; // starts the ripple again on a second press
+  tab.classList.add('has-ripple');
+});
+new ResizeObserver(() => moveLine()).observe(nav);
+document.fonts?.ready.then(() => moveLine());
 
 const sheetEl = document.getElementById('sheet');
 const toastEl = document.getElementById('toast');
