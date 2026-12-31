@@ -33,11 +33,10 @@ In the browser-only preview, the app uses sample attendance saved in that browse
 
 The supervisor selects a scheduled Mass before taking attendance. The roster is scoped to that service, while the ledger records its session code and shows the scheduled time and site. Late arrivals are flagged when they sign in after the scheduled start. Calendar days and scheduled times use Asia/Jakarta (WIB).
 
-- Monday–Friday: 18:30 at Gereja St Yakobus.
-- Saturday: 17:00 at Gereja St Yakobus.
+- Saturday: 17:00 at Gereja St Yakobus, then practice (Latihan rutin) at 18:30. Practice takes attendance but gives no star.
 - Sunday: 07:30 and 10:30 at Stasi Pegangsaan Dua (P2); 08:00, 11:00 and 17:00 at Gereja St Yakobus.
 
-Balanced demo assignments cover all 53 Saturday and Sunday Masses in November–December 2026. Groups A–H receive 6 or 7 assignments each. The schedule is seeded so the random-looking assignments remain stable between page loads; weekday daily Masses are not assigned a group.
+The rota follows the parish's printed list (January 2027 so far, groups A–N). Months without a list start empty and are filled in on the Jadwal page. Weekdays have no Mass to record. For Christmas or Easter, a coordinator adds a Misa besar on the Jadwal page and picks its petugas by name.
 ## Attendance integrity
 
 The ledger is checked, not just recorded. A session that was left open, a sign-in that was made twice, and a tap of under a minute are all anomalies, and the supervisor sees them in the **Needs attention** panel at the top of the console.
@@ -119,11 +118,10 @@ Use Vite's actual port if it differs. The same frontend request after deployment
 
 The supervisor selects a scheduled Mass before taking attendance. The roster is scoped to that service, while the ledger records its session code and shows the scheduled time and site. Late arrivals are flagged when they sign in after the scheduled start. Calendar days and scheduled times use Asia/Jakarta (WIB).
 
-- Monday–Friday: 18:30 at Gereja St Yakobus.
-- Saturday: 17:00 at Gereja St Yakobus.
+- Saturday: 17:00 at Gereja St Yakobus, then practice (Latihan rutin) at 18:30. Practice takes attendance but gives no star.
 - Sunday: 07:30 and 10:30 at Stasi Pegangsaan Dua (P2); 08:00, 11:00 and 17:00 at Gereja St Yakobus.
 
-Balanced demo assignments cover all 53 Saturday and Sunday Masses in November–December 2026. Groups A–H receive 6 or 7 assignments each. The schedule is seeded so the random-looking assignments remain stable between page loads; weekday daily Masses are not assigned a group.
+The rota follows the parish's printed list (January 2027 so far, groups A–N). Months without a list start empty and are filled in on the Jadwal page. Weekdays have no Mass to record. For Christmas or Easter, a coordinator adds a Misa besar on the Jadwal page and picks its petugas by name.
 ## Attendance integrity and Mass schedule database migrations
 
 Apply `functions/migrations/20261106_mass_session.sql`, `functions/migrations/20261106_mass_group_assignments.sql`, and `functions/migrations/20261106_acolyte_group_codes.sql` to the app's Supabase database to support scheduled Masses, supervisor-edited group assignments, and acolyte group membership. Existing accounts have `group_code = null` until assigned. Apply `functions/migrations/20261023_attendance_audit_rpc.sql` before `functions/migrations/20261108_auto_signout_two_hours.sql`; enable Supabase Cron (`pg_cron`) first. That migration schedules an automatic sign-out every minute, setting `punch_out` to exactly two hours after `punch_in` and writing an audit entry. Apply `functions/migrations/20261108_manage_acolyte_groups.sql` and deploy the handler and UI to let supervisors assign or clear group membership. Review and resolve any duplicate open sessions in the supervisor's **Needs attention** panel, then apply `20261023_unique_open_attendance.sql`. The partial unique index is the database-level guard against simultaneous sign-ins by multiple supervisors and browser sessions. The second migration intentionally fails while legacy duplicate open sessions remain so it cannot silently pick a record to close.

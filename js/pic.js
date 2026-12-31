@@ -7,19 +7,22 @@ import { avatar, closeSheet, head, openSheet, toast } from './ui.js';
 
 export const PIC_TAB = ['team', 'people', 'Teman'];
 let members = null;
+let duty = null;
 let failed = false;
-export const resetPic = () => { members = null; failed = false; };
+export const resetPic = () => { members = null; duty = null; failed = false; };
 
 export async function loadPic() {
   try {
-    members = (await api('my_group')).members;
+    const group = await api('my_group');
+    members = group.members;
+    duty = group.duty || null;
     failed = false;
   } catch {
     failed = true; // the page says so itself
   }
 }
 
-export function picScreen(user, duty) {
+export function picScreen(user) {
   const mass = duty && findSession(duty.mass_session);
   const text = mass ? `Tugas ${esc(weekdayName(duty.day))} ${esc(shortDate(duty.day))}, ${clock(mass.time)} ${esc(mass.site)}` : '';
   const tiles = (members || []).map((kid) => `<button type="button" class="tile${kid.is_here ? ' in' : ''}" data-do="friend" data-id="${esc(kid.id)}" data-key="friend-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${kid.count ? `tugas ${kid.count} kali` : 'belum pernah tugas'}${kid.is_here ? ', hadir hari ini' : ''}">

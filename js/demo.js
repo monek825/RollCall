@@ -1,5 +1,5 @@
 // Sample parish kept in this browser. Same actions and replies as the real service.
-import { dayKey, findSession, nextDuty, sessionsFor, slotKey } from './schedule.js';
+import { dayKey, findSession, isPractice, nextDuty, sessionsFor, SITES, slotKey, upcomingRota, useSpecials } from './schedule.js';
 import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
 import { matchRoster, sameName } from './people.js';
 
@@ -32,7 +32,7 @@ function pastWeekends(count) {
 function seed() {
   const today = dayKey();
   const now = Date.now();
-  const session = sessionsFor(today)[0].id;
+  const session = (sessionsFor(today)[0] || upcomingRota()[0].session).id; // no Mass today: the next one, as on the attendance page
   const users = [
     { id: 'demo-supervisor', username: 'kakak', display_name: 'Kak Maria', role: 'supervisor', password: 'contoh123' },
     { id: 'demo-admin', username: 'admin', display_name: 'Admin', role: 'supervisor', password: '123456' },
@@ -55,6 +55,7 @@ function seed() {
     claims: past.map((record) => ({ attendance_id: record.id, participant_id: record.participant_id })),
     overrides: {},
     thanks: [],
+    specials: [],
   };
 }
 
@@ -67,7 +68,7 @@ function load() {
   // Read every time: another tab may have saved since.
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    if (saved?.users?.length) return saved;
+    if (saved?.users?.length) return { specials: [], ...saved };
   } catch { /* blocked or damaged storage */ }
   return memory || save(seed());
 }
@@ -136,14 +137,16 @@ const ANY_ACTIONS = {
 };
 
 const finished = (db, participantId, since = '') => db.attendance
-  .filter((r) => r.participant_id === participantId && isDone(r) && r.day >= since)
+  .filter((r) => r.participant_id === participantId && isDone(r) && !isPractice(r.mass_session) && r.day >= since)
   .sort((a, b) => b.punch_in.localeCompare(a.punch_in));
+
+/** Time and church come along, because a child's phone does not know the Misa besar. */
+const dutyReply = (duty) => duty && { day: duty.day, mass_session: duty.session.id, time: duty.session.time, site: duty.session.site, name: duty.session.name || '' };
 
 const KID_ACTIONS = {
   my_attendance: (db, body, params, user) => page(db.attendance.filter((r) => r.participant_id === user.id), Number(params.offset || 0)),
   my_next_duty(db, body, params, user) {
-    const duty = nextDuty(user.group_code, db.overrides);
-    return { duty: duty && { day: duty.day, mass_session: duty.session.id } };
+    return { duty: dutyReply(nextDuty(user.group_code, db.overrides, Date.now(), user.id)) };
   },
   my_service_rewards(db, body, params, user) {
     const own = db.claims.filter((c) => c.participant_id === user.id);
@@ -161,7 +164,7 @@ const KID_ACTIONS = {
   },
   claim_service_point(db, body, params, user) {
     const record = db.attendance.find((r) => r.id === body.attendance_id && r.participant_id === user.id);
-    need(record?.punch_out && !isMistake(record), 'activity_not_eligible');
+    need(record?.punch_out && !isMistake(record) && !isPractice(record.mass_session), 'activity_not_eligible');
     const isNew = !db.claims.some((c) => c.attendance_id === record.id);
     const claims = isNew ? [...db.claims, { attendance_id: record.id, participant_id: user.id }] : db.claims;
     save({ ...db, claims });
@@ -174,6 +177,7 @@ const PIC_ACTIONS = {
   my_group(db, body, params, user) {
     const day = dayKey();
     return {
+      duty: dutyReply(nextDuty(user.group_code, db.overrides)),
       members: db.users.filter((u) => isServer(u) && user.group_code && u.group_code === user.group_code).map((u) => {
         const done = finished(db, u.id);
         return {
@@ -287,7 +291,23 @@ const COORDINATOR_ACTIONS = {
     const child = db.users.find((u) => u.id === body.participant_id && isServer(u));
     need(child, 'request_failed');
     const keep = (row) => row.participant_id !== child.id;
-    save({ ...db, users: db.users.filter((u) => u !== child), attendance: db.attendance.filter(keep), claims: db.claims.filter(keep), thanks: db.thanks.filter(keep) });
+    save({ ...db, users: db.users.filter((u) => u !== child), attendance: db.attendance.filter(keep), claims: db.claims.filter(keep), specials: db.specials.map((m) => ({ ...m, participant_ids: m.participant_ids.filter((other) => other !== child.id) })), thanks: db.thanks.filter(keep) });
+    return { ok: true };
+  },
+  special_masses: (db) => ({ items: db.specials }),
+  save_special_mass(db, body) {
+    const { name, day, time, site } = body;
+    need(name && /^\d{4}-\d{2}-\d{2}$/.test(day) && /^\d{2}:\d{2}$/.test(time) && SITES.includes(site), 'mass_incomplete');
+    need(body.id || day >= dayKey(), 'mass_past');
+    need(!db.specials.some((m) => m.id !== body.id && m.day === day && m.time === time && m.site === site), 'mass_exists');
+    const known = new Set(db.users.filter(isServer).map((u) => u.id));
+    const mass = { id: body.id || `big_${id()}`, name, day, time, site, participant_ids: [...new Set(body.participant_ids)].filter((child) => known.has(child)) };
+    save({ ...db, specials: [...db.specials.filter((m) => m.id !== mass.id), mass] });
+    return { mass };
+  },
+  remove_special_mass(db, body) {
+    need(!db.attendance.some((r) => r.mass_session === body.id && !isMistake(r)), 'mass_in_use');
+    save({ ...db, specials: db.specials.filter((m) => m.id !== body.id) });
     return { ok: true };
   },
   service_stats(db, body, params) {
@@ -307,6 +327,7 @@ function moved(user, group) {
 
 export async function demoApi(action, { body = {}, params = {}, token } = {}) {
   const { db, closed } = closeOverdue(load());
+  useSpecials(db.specials);
   if (OPEN_ACTIONS[action]) return OPEN_ACTIONS[action](db, body);
   const user = db.users.find((u) => u.id === token);
   need(user, 'login_required');

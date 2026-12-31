@@ -1,8 +1,10 @@
 // The coordinator's app: Absen (tap a face), Jadwal (which group), Aktif (who serves most), Anak (children).
 import { api, apiAll } from './api.js';
-import { currentSession, dayKey, findSession, groupFor, GROUPS, isFarFrom, PRACTICE_TIME, practiceGroups, sessionsFor, sessionStart, slotKey, upcomingRota } from './schedule.js';
+import { demoEnabled } from './demo.js';
+import { currentSession, dayKey, expects, findSession, GROUPS, isFarFrom, isPractice, nextDuty, PRACTICE_TIME, practiceGroups, sessionsFor, sessionStart, slotKey, upcomingRota, useSpecials } from './schedule.js';
 import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName } from './text.js';
+import { newSpecialSheet, officersPage, specialList } from './special.js';
 import { createAccount, parseRoster } from './people.js';
 import { icon } from './art.js';
 import { readQr } from './qr.js';
@@ -10,7 +12,6 @@ import { openScanner } from './scan.js';
 import { avatar, closeSheet, head, hideToast, openSheet, toast } from './ui.js';
 
 export const COORDINATOR_TABS = [['roll', 'check', 'Absen'], ['rota', 'calendar', 'Jadwal'], ['stats', 'star', 'Aktif'], ['kids', 'people', 'Anak'], ['me', 'person', 'Saya']];
-const SEARCH_FROM = 12;
 const ROTA_STEP = 12;
 const STATS_STEP = 20;
 const PASSWORD_WORDS = ['kucing', 'kelinci', 'mangga', 'pisang', 'bintang', 'pelangi', 'gajah', 'jerapah', 'semangka', 'kereta', 'lumba', 'matahari'];
@@ -19,7 +20,7 @@ const SITE_KEY = 'rollcall.site';
 const HOLD_MS = 2 * 60 * 60 * 1000;
 
 const empty = {
-  kids: null, open: [], overrides: {}, sessionId: '', heldAt: 0, farOk: '', viewDay: '', dayRecords: null,
+  kids: null, open: [], specials: [], officers: null, overrides: {}, sessionId: '', heldAt: 0, farOk: '', viewDay: '', dayRecords: null,
   busy: new Set(), failed: false, query: '', showAll: false, group: '', rotaCount: ROTA_STEP, stats: null, period: 'month', statsCount: STATS_STEP,
 };
 let data = empty;
@@ -32,15 +33,20 @@ const today = () => dayKey();
 function mySite() {
   try { return localStorage.getItem(SITE_KEY) || ''; } catch { return ''; }
 }
-const session = () => findSession(data.sessionId) || currentSession(today(), Date.now(), mySite());
+const nextSlot = () => upcomingRota(data.overrides)[0];
+/** A day without Mass. In the sample the next Mass stands in, so people can try attendance on any day. */
+const isTrial = () => !sessionsFor(today()).length && demoEnabled();
+const massesToday = () => (isTrial() ? [nextSlot().session] : sessionsFor(today()));
+const massNow = () => (isTrial() ? nextSlot().session : currentSession(today(), Date.now(), mySite()));
+const session = () => findSession(data.sessionId) || massNow();
 
 /** A chosen Mass stays chosen for two hours after the last tap; then the clock decides again. */
 function keepSessionCurrent() {
-  const isHeld = Date.now() - data.heldAt < HOLD_MS && sessionsFor(today()).some((s) => s.id === data.sessionId);
-  if (!isHeld) data = { ...data, sessionId: currentSession(today(), Date.now(), mySite()).id };
+  const isHeld = Date.now() - data.heldAt < HOLD_MS && massesToday().some((s) => s.id === data.sessionId);
+  if (!isHeld) data = { ...data, sessionId: massNow()?.id || '' };
 }
 function pickMass(id) {
-  try { localStorage.setItem(SITE_KEY, findSession(id).site); } catch { /* asked again next time */ }
+  try { if (!isPractice(id)) localStorage.setItem(SITE_KEY, findSession(id).site); } catch { /* asked again next time */ }
   update({ sessionId: id, heldAt: Date.now(), showAll: false, query: '' });
   return loadCoordinator();
 }
@@ -59,8 +65,12 @@ let loadRun = 0;
 export async function loadCoordinator() {
   loadRun += 1;
   const run = loadRun;
-  keepSessionCurrent();
   try {
+    // Asked first: a Misa besar today is one of the Masses to choose from.
+    const { items } = await api('special_masses').catch(() => ({ items: data.specials }));
+    useSpecials(items);
+    data = { ...data, specials: items };
+    keepSessionCurrent();
     const issues = await api('anomalies');
     const open = await closeForgotten(issues.open_sessions || []).catch(() => issues.open_sessions || []);
     const [roster, rota, stats] = await Promise.all([
@@ -90,15 +100,16 @@ const shortName = (kid) => shortNameIn(kid, data.kids);
 const face = (kid, attrs, badge = '', note = '') => `<button type="button" ${attrs} data-id="${esc(kid.id)}" data-name="${esc(kid.display_name.toLowerCase())}">
   <span class="face-wrap">${avatar(kid)}${badge}</span><b>${esc(shortName(kid))}</b>${note}</button>`;
 
-function tile(kid) {
+/** A child outside today's group is in the page but hidden, so the search finds a substitute at once. */
+function tile(kid, isOther = false) {
   const { key } = statusOf(kid);
   const badge = key === 'out' ? '' : `<span class="badge">${key === 'late-out' ? '!' : icon('check')}</span>`;
-  return face(kid, `class="tile ${key}" data-do="tile" data-key="tile-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${STATUS_WORD[key]}"${data.busy.has(kid.id) ? ' aria-busy="true"' : ''}`, badge, key === 'done' ? '<small>Pulang</small>' : '');
+  return face(kid, `class="tile ${key}" data-do="tile" data-key="tile-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${STATUS_WORD[key]}"${isOther ? ' data-other hidden' : ''}${data.busy.has(kid.id) ? ' aria-busy="true"' : ''}`, badge, key === 'done' ? '<small>Pulang</small>' : '');
 }
 
-const grid = (kids) => `<div class="grid">${kids.map(tile).join('')}</div>`;
-const searchBox = (count) => (count > SEARCH_FROM
-  ? `<input class="search" type="search" data-input="search" data-key="search" placeholder="Cari nama" aria-label="Cari nama" value="${esc(data.query)}">` : '');
+const grid = (kids, others = []) => `<div class="grid">${kids.map((kid) => tile(kid)).join('')}${others.map((kid) => tile(kid, true)).join('')}</div>`;
+const searchBox = () => `<label class="find">${icon('search')}<input class="search" type="search" data-input="search" data-key="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Cari nama" aria-label="Cari nama" value="${esc(data.query)}"></label>`;
+const NOT_FOUND = '<p class="hint not-found" role="status" hidden>Tidak ketemu</p>';
 
 const dayPicker = () => `<label class="round day-pick">${icon('calendar')}
   <input type="date" data-input="day" data-key="day" max="${today()}" value="${data.viewDay || today()}" aria-label="Lihat hari lain"></label>`;
@@ -109,7 +120,7 @@ function pastDay() {
   const rows = data.dayRecords.filter((record) => !isMistake(record));
   const groups = sessionsFor(data.viewDay).map((mass) => {
     const ids = new Set(rows.filter((record) => record.mass_session === mass.id).map((record) => record.participant_id));
-    return ids.size ? `<h2>${clock(mass.time)} ${esc(mass.site)}</h2><ul class="grid">${[...ids].map((id) => {
+    return ids.size ? `<h2>${massText(mass)}</h2><ul class="grid">${[...ids].map((id) => {
       const kid = kidById(id) || { id, display_name: 'Misdinar' };
       return `<li class="tile plain-tile">${avatar(kid)}<b>${esc(shortName(kid))}</b></li>`;
     }).join('')}</ul>` : '';
@@ -117,22 +128,32 @@ function pastDay() {
   return `${top}<div class="pad">${groups || '<p class="hint">Tidak ada yang hadir</p>'}<button type="button" class="big" data-do="today">Kembali</button></div>`;
 }
 
+const massText = (mass) => [mass.name && `${esc(mass.name)},`, clock(mass.time), esc(mass.site)].filter(Boolean).join(' ');
+
+function noMass() {
+  const next = nextSlot();
+  const text = next ? `Berikutnya ${esc(weekdayName(next.day))} ${esc(shortDate(next.day))}, ${clock(next.session.time)}` : '';
+  return `${head('Tidak ada Misa', text, dayPicker())}<div class="pad"><p class="hint">Hari ini tidak ada absen</p></div>`;
+}
+
 /** Only the group on duty, plus whoever is already here. Everybody else is one tap away. */
 function roll() {
   if (data.viewDay && data.viewDay !== today()) return pastDay();
-  const masses = sessionsFor(today());
+  const masses = massesToday();
   const active = session();
-  const group = groupFor(today(), active.id, data.overrides);
+  if (!active) return noMass();
+  const isExpected = expects(isTrial() ? nextSlot().day : today(), active, data.overrides);
   const isHere = (kid) => { const { key, record } = statusOf(kid); return key === 'late-out' || record?.mass_session === active.id; };
-  const onDuty = data.kids.filter((kid) => (group && kid.group_code === group) || isHere(kid));
-  const showAll = data.showAll || !data.kids.some((kid) => group && kid.group_code === group);
+  const onDuty = data.kids.filter((kid) => isExpected(kid) || isHere(kid));
+  const showAll = data.showAll || !data.kids.some(isExpected);
   const shown = showAll ? data.kids : onDuty;
+  const others = data.kids.filter((kid) => !shown.includes(kid));
   const isAnyoneHere = data.kids.some((kid) => isOpen(statusOf(kid).record));
   const picks = masses.length > 1 ? `<div class="masses">${masses.map((mass) => (
     `<button type="button" class="mass" data-do="mass" data-id="${mass.id}" data-key="mass-${mass.id}" aria-label="${clock(mass.time)} ${esc(mass.site)}" aria-pressed="${mass.id === active.id}">${clock(mass.time)}</button>`)).join('')}</div>` : '';
-  return `${head('Siapa hadir?', `${clock(active.time)} ${esc(active.site)}`, dayPicker(), picks)}
-    <div class="pad">${data.kids.length ? `<button type="button" class="big scan" data-do="scan" data-key="scan">${icon('qr')}Scan QR</button>` : ''}${showAll ? searchBox(data.kids.length) : ''}
-    ${data.kids.length ? grid(shown) : '<p class="hint">Belum ada anak</p><button type="button" class="big" data-do="new-kid">Tambah anak</button>'}
+  return `${head('Siapa hadir?', `${isTrial() ? 'Contoh: ' : ''}${massText(active)}`, dayPicker(), picks)}
+    <div class="pad">${data.kids.length ? `<button type="button" class="big scan" data-do="scan" data-key="scan">${icon('qr')}Scan QR</button>` : ''}${data.kids.length ? searchBox() : ''}
+    ${data.kids.length ? `${grid(shown, others)}${NOT_FOUND}` : '<p class="hint">Belum ada anak</p><button type="button" class="big" data-do="new-kid">Tambah anak</button>'}
     ${showAll ? '' : '<button type="button" class="big quiet" data-do="show-all" data-key="show-all">Anak lain</button>'}
     ${isAnyoneHere ? '<button type="button" class="big quiet" data-do="all-out" data-key="all-out">Semua pulang</button>' : ''}</div>`;
 }
@@ -188,7 +209,7 @@ let afterAsk = null;
 function unlessFar(work) {
   const mass = session();
   const slot = slotKey(today(), mass.id);
-  if (data.farOk === slot || !isFarFrom(today(), mass)) { work(); return; }
+  if (isTrial() || data.farOk === slot || !isFarFrom(today(), mass)) { work(); return; }
   afterAsk = () => { data = { ...data, farOk: slot }; closeSheet(); work(); };
   openSheet('Jam Misa', `<h2>Untuk Misa jam ${clock(mass.time)}?</h2><p class="hint">Sekarang jam ${clockOf(new Date().toISOString())}</p>
     <button type="button" class="big" data-do="far-yes">Ya, benar</button><button type="button" class="big quiet" data-do="close-sheet">Tidak</button>`);
@@ -208,6 +229,7 @@ function tapTile(id) {
   const { key, record } = statusOf(kid);
   if (key === 'out') {
     unlessFar(() => {
+      data = { ...data, query: '' };
       navigator.vibrate?.(20);
       send(kid, 'in').then((ok) => ok && toast(`${shortName(kid)} hadir`, { undo: () => send(kid, 'out') }));
     });
@@ -258,13 +280,59 @@ async function allOut() {
 const practiceRow = (day) => (practiceGroups(day) ? `<p class="slot practice"><b>${clock(PRACTICE_TIME)}</b><span>Latihan</span><strong>${[...practiceGroups(day)].join(' ')}</strong></p>` : '');
 
 function rota() {
+  if (data.officers) return officersPage(officersMass(), data.officers.order.map(kidById).filter(Boolean), searchBox(), NOT_FOUND);
   const slots = upcomingRota(data.overrides);
   const shown = slots.slice(0, data.rotaCount);
   const days = [...new Set(shown.map((slot) => slot.day))];
-  return `${head('Siapa tugas?', '')}<div class="pad">${days.map((day) => `<h2>${esc(weekdayName(day))}, ${esc(shortDate(day))}</h2>
+  return `${head('Siapa tugas?', '')}<div class="pad">${specialList(data.specials)}${days.map((day) => `<h2>${esc(weekdayName(day))}, ${esc(shortDate(day))}</h2>
     <div class="slots">${shown.filter((slot) => slot.day === day).map((slot) => `<button type="button" class="slot" data-do="slot" data-day="${day}" data-id="${slot.session.id}" data-key="slot-${day}-${slot.session.id}">
       <b>${clock(slot.session.time)}</b><span>${esc(slot.session.site)}</span><i class="letter${slot.group ? '' : ' unset'}">${slot.group ? `<span class="sr">Kelompok </span>${slot.group}` : '<span class="sr">Belum diisi</span>?'}</i></button>`).join('')}${practiceRow(day)}</div>`).join('')}
     ${slots.length > shown.length ? '<button type="button" class="big quiet" data-do="more-rota">Lagi</button>' : ''}</div>`;
+}
+
+const officersMass = () => data.specials.find((mass) => mass.id === data.officers.id);
+function openOfficers(id) {
+  const { participant_ids: chosen } = data.specials.find((mass) => mass.id === id);
+  // Chosen children first, but only when the page opens: tiles must not jump while tapping.
+  const order = [...data.kids].sort((a, b) => chosen.includes(b.id) - chosen.includes(a.id)).map((kid) => kid.id);
+  update({ officers: { id, order }, query: '' });
+  window.scrollTo(0, 0);
+}
+let saving = Promise.resolve();
+/** Saves in the order of the taps; a failed save shows what the server really has. */
+function saveOfficers(participantIds) {
+  const mass = { ...officersMass(), participant_ids: participantIds };
+  update({ specials: data.specials.map((m) => (m.id === mass.id ? mass : m)), query: '' });
+  saving = saving.then(() => api('save_special_mass', { body: mass })).catch((error) => {
+    toast(errorText(error), { error: true });
+    return loadCoordinator().catch(() => {});
+  });
+  return saving;
+}
+function toggleOfficer(id) {
+  const { participant_ids: chosen } = officersMass();
+  return saveOfficers(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
+}
+export const addGroupOfficers = (group) => group && saveOfficers([
+  ...new Set([...officersMass().participant_ids, ...data.kids.filter((kid) => kid.group_code === group).map((kid) => kid.id)]),
+]);
+async function createSpecial(form) {
+  const { name, day, time, site } = Object.fromEntries(new FormData(form));
+  const { mass } = await api('save_special_mass', { body: { name, day, time, site, participant_ids: [] } });
+  useSpecials([...data.specials, mass]);
+  data = { ...data, specials: [...data.specials, mass] };
+  hideToast();
+  closeSheet();
+  openOfficers(mass.id);
+}
+const askRemoveSpecial = (id) => openSheet('Hapus Misa', `<h2>Hapus ${esc(officersMass().name)}?</h2><p class="hint">Daftar petugasnya ikut hilang</p>
+  <button type="button" class="big red" data-do="remove-special-yes" data-id="${esc(id)}">Ya, hapus</button><button type="button" class="big quiet" data-do="close-sheet">Tidak</button>`);
+async function removeSpecial(id) {
+  closeSheet();
+  await api('remove_special_mass', { body: { id } });
+  data = { ...data, officers: null };
+  await loadCoordinator();
+  toast('Dihapus');
 }
 
 const letters = (action, current, attrs = '') => `<div class="letters" role="group" aria-label="Kelompok">${GROUPS.map((g) => (
@@ -294,12 +362,12 @@ function stats() {
   const picks = `<div class="masses">${PERIODS.map(([key, label]) => (
     `<button type="button" class="mass" data-do="period" data-id="${key}" data-key="period-${key}" aria-pressed="${key === data.period}">${label}</button>`)).join('')}</div>`;
   const items = (data.stats || []).filter((item) => kidById(item.participant_id));
-  const rows = items.slice(0, data.statsCount).map((item) => {
+  const rows = items.map((item, i) => {
     const kid = kidById(item.participant_id);
     const text = kid.group_code ? `Kelompok ${esc(kid.group_code)}` : '';
-    return `<li><button type="button" class="slot person" data-do="duties" data-id="${esc(kid.id)}" data-key="stat-${esc(kid.id)}">${avatar(kid)}<span><b>${esc(kid.display_name)}</b>${text}</span><strong>${item.count}<span class="sr"> kali</span></strong></button></li>`;
+    return `<li data-name="${esc(kid.display_name.toLowerCase())}"${i < data.statsCount ? '' : ' data-other hidden'}><button type="button" class="slot person" data-do="duties" data-id="${esc(kid.id)}" data-key="stat-${esc(kid.id)}">${avatar(kid)}<span><b>${esc(kid.display_name)}</b>${text}</span><strong>${item.count}<span class="sr"> kali</span></strong></button></li>`;
   }).join('');
-  return `${head('Paling aktif', '', '', picks)}<div class="pad">${rows ? `<ol class="slots">${rows}</ol>` : `<p class="hint">${data.stats ? 'Belum ada tugas' : 'Tidak bisa dimuat'}</p>`}
+  return `${head('Paling aktif', '', '', picks)}<div class="pad">${rows ? `${searchBox()}<ol class="slots">${rows}</ol>${NOT_FOUND}` : `<p class="hint">${data.stats ? 'Belum ada tugas' : 'Tidak bisa dimuat'}</p>`}
     ${items.length > data.statsCount ? '<button type="button" class="big quiet" data-do="more-stats">Lagi</button>' : ''}</div>`;
 }
 async function pickPeriod(period) {
@@ -315,14 +383,14 @@ const groupSelect = (input, current, none, attrs = '') => `<select data-input="$
 function kids() {
   const shown = data.kids.filter((kid) => !data.group || kid.group_code === data.group);
   return `${head('Anak', '', `<button type="button" class="round add" data-do="new-kid" aria-label="Tambah anak">${icon('plus')}</button>`)}
-    <div class="pad">${groupSelect('group', data.group, 'Semua')}${searchBox(data.kids.length)}
+    <div class="pad">${groupSelect('group', data.group, 'Semua')}${searchBox()}
     <div class="grid">${shown.map((kid) => face(kid, `class="tile" data-do="kid" data-key="kid-${esc(kid.id)}" aria-label="${esc(kid.display_name)}${kid.role === 'pic' ? ', PIC' : ''}"`, '', kid.role === 'pic' ? '<small>PIC</small>' : '')).join('')}</div>
-    ${shown.length ? '' : '<p class="hint">Belum ada anak</p>'}</div>`;
+    ${shown.length ? NOT_FOUND : '<p class="hint">Belum ada anak</p>'}</div>`;
 }
 
 const dutyRow = (record) => {
   const mass = findSession(record.mass_session);
-  return `<li><b>${esc(weekdayName(record.day))}, ${esc(shortDate(record.day))}</b><span>${mass ? `${clock(mass.time)} ${esc(mass.site)}` : ''}</span></li>`;
+  return `<li><b>${esc(weekdayName(record.day))}, ${esc(shortDate(record.day))}</b><span>${mass ? massText(mass) : ''}</span></li>`;
 };
 
 /** One child: every duty served and, under Anak, what a coordinator can change. */
@@ -331,14 +399,16 @@ async function kidSheet(id, canEdit = true) {
   const isPic = kid.role === 'pic';
   const account = kid.username ? `<button type="button" class="big quiet" data-do="pic" data-id="${esc(id)}">${isPic ? 'Berhenti jadi PIC' : 'Jadikan PIC'}</button>
     <button type="button" class="big quiet" data-do="reset" data-id="${esc(id)}">Sandi baru</button>` : '';
-  const draw = (history) => openSheet(kid.display_name, !canEdit ? `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>${history}` : `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>
-    <p class="hint">${kid.username ? `Nama masuk: ${esc(kid.username)}` : 'Belum buat akun'}${isPic ? '. PIC' : ''}</p>${history}
+  const next = nextDuty(kid.group_code, data.overrides, Date.now(), id);
+  const nextText = next ? `<p>Tugas berikutnya ${next.session.name ? `${esc(next.session.name)}, ` : ''}${esc(weekdayName(next.day))} ${esc(shortDate(next.day))}, ${clock(next.session.time)}</p>` : '';
+  const draw = (history) => openSheet(kid.display_name, !canEdit ? `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>${nextText}${history}` : `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>
+    <p class="hint">${kid.username ? `Nama masuk: ${esc(kid.username)}` : 'Belum buat akun'}${isPic ? '. PIC' : ''}</p>${nextText}${history}
     ${groupSelect('kid-group', kid.group_code, 'Tanpa kelompok', `data-id="${esc(id)}"`)}${account}
     <button type="button" class="plain red" data-do="remove" data-id="${esc(id)}">Hapus anak</button>`);
   draw('<p class="hint">Memuat</p>');
   const sheet = document.getElementById('sheet');
   try {
-    const rows = (await apiAll('history', { participant_id: id })).filter((r) => !isMistake(r));
+    const rows = (await apiAll('history', { participant_id: id })).filter((r) => !isMistake(r) && !isPractice(r.mass_session));
     if (!sheet.open || sheet.getAttribute('aria-label') !== kid.display_name) return;
     draw(rows.length ? `<h3>Tugas ${rows.length} kali</h3><ul class="duties" tabindex="0" aria-label="Semua tugas">${rows.map(dutyRow).join('')}</ul>` : '<h3>Belum pernah tugas</h3>');
   } catch (error) {
@@ -436,7 +506,7 @@ export function coordinatorScreen(tab, meScreen) {
 
 export const coordinatorActions = {
   tile: ({ id }) => tapTile(id),
-  scan: () => { hideToast(); unlessFar(() => openScanner(`${clock(session().time)} ${session().site}`, markScanned)); },
+  scan: () => { hideToast(); unlessFar(() => openScanner(`${session().name ? `${session().name} ` : ''}${clock(session().time)} ${session().site}`, markScanned)); },
   'show-all': () => update({ showAll: true }),
   mass: ({ id }) => pickMass(id),
   'far-yes': () => afterAsk?.(),
@@ -452,6 +522,12 @@ export const coordinatorActions = {
   'more-rota': () => update({ rotaCount: data.rotaCount + ROTA_STEP }),
   kid: ({ id }) => kidSheet(id),
   duties: ({ id }) => kidSheet(id, false),
+  'new-special': newSpecialSheet,
+  officers: ({ id }) => openOfficers(id),
+  officer: ({ id }) => toggleOfficer(id),
+  'officers-done': () => { update({ officers: null, query: '' }); window.scrollTo(0, 0); },
+  'remove-special': ({ id }) => askRemoveSpecial(id),
+  'remove-special-yes': ({ id }) => removeSpecial(id),
   period: ({ id }) => pickPeriod(id),
   'more-stats': () => update({ statsCount: data.statsCount + STATS_STEP }),
   pic: ({ id }) => togglePic(id),
@@ -462,13 +538,17 @@ export const coordinatorActions = {
 };
 
 /** A search or a full list opened on one tab must not follow the coordinator to the next. */
-export const resetFilters = () => { data = { ...data, query: '', showAll: false }; };
+export const resetFilters = () => { data = { ...data, query: '', showAll: false, officers: null }; };
 export const pickGroup = (group) => update({ group });
 
 export function filterNames(query) {
   data = { ...data, query };
   const wanted = query.trim().toLowerCase();
-  document.querySelectorAll('.tile[data-name]').forEach((el) => { el.hidden = !el.dataset.name.includes(wanted); });
+  if (wanted) document.querySelector('.enter')?.classList.remove('enter'); // found names appear at once
+  const rows = [...document.querySelectorAll('[data-name]')];
+  for (const row of rows) row.hidden = wanted ? !row.dataset.name.includes(wanted) : 'other' in row.dataset;
+  const nothing = document.querySelector('.not-found');
+  if (nothing) nothing.hidden = !wanted || rows.some((row) => !row.hidden);
 }
 
 export async function pickDay(day) {
@@ -482,6 +562,7 @@ export async function pickDay(day) {
 export const coordinatorForms = {
   'new-kid': createKid,
   'paste-kids': pasteKids,
+  'new-special': createSpecial,
   async fix(form) {
     try {
       const punchOut = new Date(`${form.dataset.day}T${form.elements.time.value}:00+07:00`);

@@ -7,7 +7,7 @@ import { childScreen, claimStars, drawQr, loadChild, myTitle, resetChild, tabsFo
 import { friendSheet, thank } from './pic.js';
 import { createAccount } from './people.js';
 import { GROUPS } from './schedule.js';
-import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup } from './coordinator.js';
+import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup, addGroupOfficers } from './coordinator.js';
 import { readPhoto } from './photo.js';
 
 const REFRESH_MS = 60000;
@@ -211,6 +211,7 @@ document.addEventListener('input', (event) => { if (event.target.dataset.input =
 document.addEventListener('change', (event) => {
   const { input } = event.target.dataset;
   if (input === 'group') pickGroup(event.target.value);
+  if (input === 'add-group') run(addGroupOfficers(event.target.value));
   if (input === 'kid-group') run(saveGroup(event.target.dataset.id, event.target.value));
   if (input === 'day') run(pickDay(event.target.value));
   if (input === 'photo' && event.target.files[0]) run(savePhoto(event.target.files[0]));

@@ -41,7 +41,8 @@ export function showTabs(tabs, current) {
   }
   moveLine();
 }
-nav.addEventListener('pointerover', (event) => { if (event.pointerType === 'mouse') moveLine(event.target.closest('button') || undefined); });
+const hasMouse = matchMedia('(hover: hover)');
+nav.addEventListener('pointerover', (event) => { if (hasMouse.matches && event.pointerType === 'mouse') moveLine(event.target.closest('button') || undefined); });
 nav.addEventListener('pointerleave', () => moveLine());
 nav.addEventListener('pointerdown', (event) => {
   const tab = event.target.closest('button');

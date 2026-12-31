@@ -1,7 +1,7 @@
 // The child's app: Tugas (home), QR (shown to the coordinator), Bintang (stars), Saya (me).
 // Every screen says one thing: a picture, one sentence, at most one button.
 import { api, apiAll } from './api.js';
-import { dayKey, findSession, nextPractice, PRACTICE_TIME } from './schedule.js';
+import { dayKey, findSession, isPractice, nextPractice, PRACTICE_TIME } from './schedule.js';
 import { isDone, isOpen, nextGoal, titleOf } from './attendance.js';
 import { clock, errorText, esc, firstName, shortDate, weekdayName } from './text.js';
 import { confetti, icon } from './art.js';
@@ -43,13 +43,14 @@ export async function loadChild(user) {
   if (data.failed) throw records.reason;
 }
 
-const waitingStars = () => data.records.filter((r) => isDone(r) && !data.claimed.has(r.id));
+const waitingStars = () => data.records.filter((r) => isDone(r) && !isPractice(r.mass_session) && !data.claimed.has(r.id));
 /** Text may be one line or a list of lines. */
 const page = (picture, title, text = [], button = '') => `<div class="picture">${picture}</div>
   <div class="say"><h1>${title}</h1>${[text].flat().filter(Boolean).map((line) => `<p>${line}</p>`).join('')}${button}</div>`;
 
 const SHOW_QR = '<button type="button" class="big" data-do="tab" data-id="qr">Tunjukkan QR</button>';
-const here = (name) => page(`<span class="mark">${icon('check')}</span>`, `Kamu hadir, ${name}!`, 'Setelah pulang, ambil bintang');
+const here = (name) => page(`<span class="mark">${icon('check')}</span>`, `Kamu hadir, ${name}!`,
+  isPractice(data.records.find(isOpen).mass_session) ? 'Selamat latihan' : 'Setelah pulang, ambil bintang');
 
 function myQr(name) {
   if (data.records.some(isOpen)) return here(name);
@@ -72,10 +73,13 @@ function home(name, user) {
   }
   const practice = nextPractice(user.group_code);
   const practiceText = practice && `Latihan ${practice === dayKey() ? 'hari ini' : `${esc(weekdayName(practice))} ${esc(shortDate(practice))}`} jam ${clock(PRACTICE_TIME)}`;
-  const session = data.duty && findSession(data.duty.mass_session);
+  const session = data.duty && (findSession(data.duty.mass_session) || data.duty);
   if (!session) return page(LOGO, 'Belum ada tugas', practiceText, SHOW_QR);
   const { day } = data.duty;
   const when = day === dayKey() ? 'hari ini' : `${esc(weekdayName(day))} ${esc(shortDate(day))}`;
+  if (session.name) {
+    return page(churchPhoto(session.site), `${name}, kamu tugas ${esc(session.name)}`, [`${when[0].toUpperCase()}${when.slice(1)} jam ${clock(session.time)}`, `di ${esc(session.site)}`], SHOW_QR);
+  }
   return page(churchPhoto(session.site), `${name}, kamu tugas ${when}`, [`Jam ${clock(session.time)} di ${esc(session.site)}`, practiceText], SHOW_QR);
 }
 
@@ -102,7 +106,7 @@ export async function thanksSeen(render) {
 /** Photo pages are white; every other page stands on deep blue with St. Rafael behind it. */
 export function childScreen(tab, meScreen, user) {
   if (tab === 'me') return `<main class="screen me" data-screen="me">${meScreen}</main>`;
-  if (tab === 'team') return picScreen(user, data.duty);
+  if (tab === 'team') return picScreen(user);
   const name = esc(firstName(user.display_name));
   const body = tab === 'qr' ? myQr(name) : tab === 'stars' ? stars(user) : home(name, user);
   return `<main class="screen one ${body.includes('class="church"') ? 'photo-page' : 'deep'}" data-screen="${tab}">${body}</main>`;

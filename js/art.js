@@ -10,6 +10,7 @@ const ICONS = {
   plus: '<path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
   close: '<path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round"/>',
   qr: '<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3z" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linejoin="round"/><path d="M13 13h4v4h-4zM18 18h4v4h-4zM18 13h4v3h-4zM13 19h3v3h-3z"/>',
+  search: '<path d="M10.500 3.500a7 7 0 1 1 0 14 7 7 0 0 1 0-14ZM16 16l5 5" fill="none" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/>',
   eye: '<path d="M12 5C6 5 2 12 2 12s4 7 10 7 10-7 10-7-4-7-10-7Z"/><circle cx="12" cy="12" r="3.800" fill="#fff"/>',
   eyeOff: '<path d="M2 11q10 9 20 0M5 14l-2 3M12 16v3.500M19 14l2 3" fill="none" stroke="currentColor" stroke-width="2.800" stroke-linecap="round"/>',
   camera: '<path d="M8.500 4 7 6.500H4.500a2.500 2.500 0 0 0-2.500 2.500v8.500A2.500 2.500 0 0 0 4.500 20h15a2.500 2.500 0 0 0 2.500-2.500V9a2.500 2.500 0 0 0-2.500-2.500H17L15.500 4Z"/><circle cx="12" cy="13" r="3.800" fill="#fff"/>',

@@ -1,9 +1,9 @@
 // Run: node --test test/*.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { currentSession, dayKey, isFarFrom, nextDuty, nextPractice, practiceGroups, upcomingRota, slotKey, GROUPS } from '../js/schedule.js';
+import { currentSession, dayKey, expects, findSession, isFarFrom, isPractice, nextDuty, nextPractice, practiceGroups, sessionsFor, upcomingRota, slotKey, useSpecials, GROUPS } from '../js/schedule.js';
 import { isDone, isMistake, isOpen, nextGoal, titleOf } from '../js/attendance.js';
-import { toUsername } from '../js/text.js';
+import { shortName, toUsername } from '../js/text.js';
 
 const at = (value) => new Date(value);
 
@@ -82,17 +82,53 @@ test('names become usernames', () => {
 test('a coordinator who picked a church stays at that church', () => {
   const at0705 = Date.parse('2027-01-03T07:05:00+07:00');
   assert.equal(currentSession('2027-01-03', at0705, 'Pegangsaan Dua').id, 'sun_0730_p2');
-  assert.equal(currentSession('2027-01-02', at0705, 'Pegangsaan Dua').id, 'sat_1700_yakobus');
+  const saturday = (time) => currentSession('2027-01-02', Date.parse(`2027-01-02T${time}:00+07:00`), 'Pegangsaan Dua').id;
+  assert.equal(saturday('16:45'), 'sat_1700_yakobus');
+  assert.equal(saturday('18:15'), 'sat_1830_latihan');
 });
 
 test('an odd hour is noticed', () => {
-  const [mass] = [currentSession('2027-01-05')];
-  assert.ok(isFarFrom('2027-01-05', mass, Date.parse('2027-01-05T09:00:00+07:00')));
-  assert.ok(!isFarFrom('2027-01-05', mass, Date.parse('2027-01-05T18:00:00+07:00')));
+  const mass = currentSession('2027-01-02');
+  assert.ok(isFarFrom('2027-01-02', mass, Date.parse('2027-01-02T09:00:00+07:00')));
+  assert.ok(!isFarFrom('2027-01-02', mass, Date.parse('2027-01-02T16:30:00+07:00')));
+});
+
+test('Saturday 18.30 is practice, weekdays have nothing', () => {
+  assert.deepEqual(sessionsFor('2027-01-02').map((s) => s.time), ['17:00', '18:30']);
+  const practice = sessionsFor('2027-01-02')[1];
+  assert.ok(isPractice(practice.id));
+  assert.ok(!january().some((s) => isPractice(s.session.id)));
+  assert.ok(expects('2027-01-02', practice)({ group_code: 'H' }));
+  assert.ok(!expects('2027-01-02', practice)({ group_code: 'G' }));
+  assert.ok(!expects('2027-01-02', practice)({ group_code: '' }));
+  assert.deepEqual(sessionsFor('2027-01-05'), []);
+  assert.equal(currentSession('2027-01-05'), null);
+  assert.ok(findSession('weekday_1830_yakobus'));
+});
+
+test('a Misa besar has its own petugas and replaces the usual Mass', () => {
+  const easter = { id: 'big_1', name: 'Paskah', day: '2027-03-28', time: '08:00', site: 'St Yakobus', participant_ids: ['ani'] };
+  useSpecials([easter]);
+  const eight = sessionsFor('2027-03-28').filter((s) => s.time === '08:00');
+  assert.deepEqual(eight, [easter]);
+  assert.equal(sessionsFor('2027-03-28').length, 5);
+  assert.ok(expects('2027-03-28', easter)({ id: 'ani', group_code: 'B' }));
+  assert.ok(!expects('2027-03-28', easter)({ id: 'budi', group_code: 'B' }));
+  const now = Date.parse('2027-02-20T10:00:00+07:00');
+  assert.equal(nextDuty('B', {}, now, 'ani').session.name, 'Paskah');
+  assert.equal(nextDuty('B', {}, now, 'budi'), null);
+  assert.equal(nextDuty('G', {}, Date.parse('2027-01-01T10:00:00+07:00'), 'ani').day, '2027-01-02');
+  assert.ok(!upcomingRota({}, new Date(now + 20 * 86400000)).some((s) => s.day === '2027-03-28' && s.session.time === '08:00'));
+  useSpecials([]);
 });
 
 test('goals come closer and never go back', () => {
   assert.deepEqual([0, 3, 7].map((n) => nextGoal(n)[0]), [3, 6, 12]);
   assert.equal(nextGoal(48), null);
   assert.deepEqual([2, 3, 23, 400].map(titleOf), ['', 'Misdinar Semangat', 'Misdinar Setia', 'Misdinar Andalan']);
+});
+
+test('children with the same first name can be told apart', () => {
+  const all = ['Ani Budiarti', 'Ani Candra', 'Ani Bintang', 'Edo'].map((display_name, id) => ({ id, display_name }));
+  assert.deepEqual(all.map((kid) => shortName(kid, all)), ['Ani Budiarti', 'Ani C', 'Ani Bintang', 'Edo']);
 });

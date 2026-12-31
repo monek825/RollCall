@@ -22,6 +22,10 @@ const ERRORS = {
   name_not_unique: 'Tulis nama lengkap.',
   no_account: 'Anak ini belum buat akun.',
   no_group: 'Pilih kelompok dulu.',
+  mass_incomplete: 'Isi tanggal dan jam dulu.',
+  mass_past: 'Tanggal sudah lewat.',
+  mass_exists: 'Misa ini sudah ada.',
+  mass_in_use: 'Sudah ada yang hadir. Tidak bisa dihapus.',
   storage_full: 'Memori HP penuh. Belum tersimpan.',
   photo_invalid: 'Pilih foto lain.',
 };
@@ -41,11 +45,13 @@ const clockFormat = new Intl.DateTimeFormat('id-ID', {
 export const clockOf = (iso) => (iso ? clockFormat.format(new Date(iso)).replace(':', '.') : '');
 
 export const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
-/** First name, plus an initial when two children in the list share it. */
+/** First name, plus as much of the second name as it takes to tell two children apart. */
 export function shortName(person, everybody) {
-  const [first, ...rest] = person.display_name.trim().split(/\s+/);
-  const twin = everybody.some((other) => other.id !== person.id && firstName(other.display_name) === first);
-  return twin && rest.length ? `${first} ${rest[0][0]}` : first;
+  const [first, second = ''] = person.display_name.trim().split(/\s+/);
+  const twins = everybody.filter((other) => other.id !== person.id && firstName(other.display_name) === first);
+  if (!twins.length || !second) return first;
+  const isSameStart = twins.some((other) => other.display_name.trim().split(/\s+/)[1]?.[0] === second[0]);
+  return `${first} ${isSameStart ? second : second[0]}`;
 }
 export const initials = (name) => {
   const parts = String(name || '?').trim().split(/\s+/);
