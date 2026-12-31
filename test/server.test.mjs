@@ -113,7 +113,7 @@ test('every action is closed to everybody it is not for', () => {
   const pic = ['my_group', 'scan_member', 'thank'];
   const staff = ['participants', 'anomalies', 'history', 'punch', 'resolve_punch', 'read_code', 'join_code', 'new_join_code', 'mass_group_assignments', 'save_mass_group_assignment', 'save_mass_group_assignments',
     'reset_password', 'save_acolyte_group', 'set_pic', 'import_participants', 'remove_participant', 'special_masses', 'save_special_masses', 'save_special_mass', 'set_level', 'remove_special_mass', 'service_stats',
-    'cutoff', 'quarter_plan', 'save_groups', 'save_duty', 'save_staff', 'remove_staff', 'staff_account', 'set_families'];
+    'cutoff', 'quarter_plan', 'save_groups', 'move_in_term', 'save_duty', 'save_staff', 'remove_staff', 'staff_account', 'set_families'];
   const known = new Set([...all, ...kid, ...pic, ...staff, 'login', 'register', 'setup', 'logout']);
   assert.deepEqual([...Object.keys(BODIES), ...READS].filter((action) => !known.has(action)), [], 'an action is missing from this test');
   const before = JSON.stringify(p.sql('SELECT * FROM parts'));
@@ -433,4 +433,76 @@ test('naming petugas tells only the children named, a new Misa besar tells every
   const [{ items }, all] = wakes(() => p.ok('save_special_masses', { token: p.boss, body: { name: 'Natal', days: ['2027-12-24'], masses: [{ day: '2027-12-24', time: '17:00', site: 'St Yakobus' }] } }));
   assert.deepEqual(all, [true, true]);
   assert.deepEqual(wakes(() => p.ok('save_special_mass', { token: p.boss, body: { id: items[0].id, add: [p.adi.id], remove: [] } }))[1], [true, false]);
+});
+
+const SPRING = { from: '2027-04-01', to: '2027-06-30' };
+const termOf = (p) => p.ok('quarter_plan', { token: p.boss }).terms[0];
+const letters = (term) => Object.fromEntries(term.members.map((one) => [one.participant_id, one.group_code]));
+
+test('two pengurus change the same saved quarter and both changes stay', () => {
+  const p = parishWithPeople();
+  const members = [[p.adi, 'G'], [p.siti, 'H'], [p.rina, 'G'], [p.budi, 'H']].map(([kid, group_code]) => ({ participant_id: kid.id, group_code }));
+  p.ok('save_groups', { token: p.boss, body: { ...SPRING, members, pics: [p.budi.id], is_new: true } });
+  assert.equal(p.code('save_groups', { token: p.boss, body: { ...SPRING, members: [], pics: [], is_new: true } }), 'changed_elsewhere');
+  const move = (body) => p.ok('move_in_term', { token: p.boss, body: { from: SPRING.from, ...body } });
+  move({ members: [{ participant_id: p.adi.id, group_code: 'B' }] });
+  move({ members: [{ participant_id: p.siti.id, group_code: 'C' }] });
+  assert.equal(p.code('move_in_term', { token: p.boss, body: { from: SPRING.from, members: [], pic: 'nobody' } }), 'request_failed');
+  move({ members: [], pic: p.rina.id });
+  assert.deepEqual(letters(termOf(p)), { [p.adi.id]: 'B', [p.siti.id]: 'C', [p.rina.id]: 'G', [p.budi.id]: 'H' });
+  assert.deepEqual(termOf(p).pics.sort(), [p.budi.id, p.rina.id].sort());
+  move({ members: [{ participant_id: p.budi.id, group_code: 'A' }] });
+  assert.deepEqual(termOf(p).pics, [p.rina.id], 'a PIC who moves is no longer PIC');
+  assert.equal(p.code('move_in_term', { token: p.boss, body: { from: '2027-07-01', members: [] } }), 'changed_elsewhere');
+});
+
+test('a new Mass schedule does not replace what another pengurus filled in meanwhile', () => {
+  const p = parishWithPeople();
+  const slot = { day: '2027-04-03', mass_session: 'sat_1700_yakobus' };
+  const save = (one) => p.code('save_mass_group_assignments', { token: p.boss, body: { assignments: [{ ...slot, ...one }] } });
+  p.ok('save_mass_group_assignment', { token: p.boss, body: { ...slot, group_code: 'B' } });
+  assert.equal(save({ group_code: 'A', before: '' }), 'changed_elsewhere');
+  p.ok('save_mass_group_assignments', { token: p.boss, body: { assignments: [{ ...slot, group_code: 'A', before: 'B' }] } });
+});
+
+test('feast times: only what was switched off goes, a Mass from another pengurus stays, today keeps its attendance', () => {
+  const p = parishWithPeople();
+  const day = '2027-12-24';
+  const mass = (time, on = day) => ({ day: on, time, site: 'St Yakobus' });
+  const save = (body) => p.ok('save_special_masses', { token: p.boss, body: { name: 'Malam Natal', days: [day], ...body } }).items.map((one) => one.time).sort();
+  save({ masses: [mass('17:00'), mass('20:30')], off: [] });
+  assert.deepEqual(save({ masses: [mass('17:00'), mass('23:00')], off: [mass('20:30')] }), ['17:00', '23:00']);
+  assert.deepEqual(save({ masses: [mass('17:00')], off: [mass('20:30')] }), ['17:00', '23:00']);
+  at(SUNDAY, '08:05');
+  p.ok('punch', { token: p.boss, body: { participant_id: p.adi.id, type: 'in', mass_session: 'sun_0800_yakobus' } });
+  assert.equal(p.code('save_special_masses', { token: p.boss, body: { name: 'Pelindung', days: [SUNDAY], masses: [mass('08:00', SUNDAY)], off: [] } }), 'mass_replaced');
+  p.ok('save_special_masses', { token: p.boss, body: { name: 'Pelindung', days: [SUNDAY], masses: [mass('19:00', SUNDAY)], off: [] } });
+});
+
+test('the last practice of a quarter is for the new kelompok, on the phone, for the PIC and for the pengurus', () => {
+  at('2027-03-20', '10:00');
+  const p = parishWithPeople();
+  // Saturday 3 April: kelompok M serves, and only Adi is in it, from 1 April.
+  p.ok('save_mass_group_assignment', { token: p.boss, body: { day: '2027-04-03', mass_session: 'sat_1700_yakobus', group_code: 'M' } });
+  p.ok('save_groups', { token: p.boss, body: { ...SPRING, members: [{ participant_id: p.adi.id, group_code: 'M' }, { participant_id: p.siti.id, group_code: 'J' }], pics: [] } });
+  at('2027-03-27', '18:25');
+  assert.equal(p.ok('my_next_duty', { token: p.adi.token }).practice, '2027-03-27');
+  assert.notEqual(p.ok('my_next_duty', { token: p.siti.token }).practice, '2027-03-27');
+  const { scan } = p.ok('my_group', { token: p.rina.token });
+  assert.deepEqual([scan?.mass_session, scan?.expected], ['sat_1830_latihan', [p.adi.id]]);
+  assert.ok(p.ok('scan_member', { token: p.rina.token, body: { code: p.qr(p.adi) } }).is_new);
+});
+
+test('between two feast Masses a PIC can scan the petugas of both', () => {
+  at('2027-03-20', '10:00');
+  const p = parishWithPeople();
+  const day = '2027-03-25';
+  const { items } = p.ok('save_special_masses', { token: p.boss, body: { name: 'Kamis Putih', days: [day], off: [], masses: [{ day, time: '17:00', site: 'St Yakobus' }, { day, time: '17:30', site: 'Pegangsaan Dua' }] } });
+  p.ok('save_special_mass', { token: p.boss, body: { id: items[0].id, add: [p.siti.id], remove: [] } });
+  p.ok('save_special_mass', { token: p.boss, body: { id: items[1].id, add: [p.adi.id], remove: [] } });
+  at(day, '16:55');
+  const scan = (kid) => p.ok('scan_member', { token: p.rina.token, body: { code: p.qr(kid) } });
+  scan(p.siti); scan(p.adi);
+  const rows = p.ok('history', { token: p.boss, params: { day } }).items || p.ok('history', { token: p.boss, params: { day } }).records;
+  assert.deepEqual(Object.fromEntries(rows.map((row) => [row.participant_id, row.mass_session])), { [p.siti.id]: items[0].id, [p.adi.id]: items[1].id });
 });

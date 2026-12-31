@@ -1,15 +1,14 @@
 // The coordinator's app: Absen (tap a face), Jadwal (which group), Aktif (who serves most), Anak (children).
 import { api, apiAll, isNoAnswer } from './api.js';
 import { demoEnabled } from './demo.js';
-import { currentSession, dayKey, expects, findSession, GROUPS, isFarFrom, isPractice, nextDuty, sessionsFor, sessionStart, slotKey, upcomingRota, useSpecials } from './schedule.js';
+import { currentSession, dayKey, expects, findSession, GROUPS, groupOn, isFarFrom, isPractice, nextDuty, sessionsFor, sessionStart, slotKey, upcomingRota, useSpecials } from './schedule.js';
 import { bySlot } from './feasts.js';
 import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName } from './text.js';
 import { byLevel, feastOf, levelPage, massChips, officersPage, specialList } from './special.js';
 import { connectPlan, editTimes, forgetPlan, planActions, planForms } from './plan.js';
-import { LEVELS, listProblem, parseList } from './people.js';
+import { LEVELS, listProblem, parseList, sameName } from './people.js';
 import { createAccount, easyPassword, loginCard } from './logins.js';
-import { groupOn } from './maker.js';
 import { connectBook, EMPTY_BOOK } from './book.js';
 import { ROTA_STEP, rotaActions, rotaPage } from './rota.js';
 import { guardActions, guardForms, guardInputs, guardPage } from './guard.js';
@@ -173,7 +172,7 @@ function roll() {
   const active = session();
   if (!data.kids.length) return startHere();
   if (!active) return noMass();
-  const isExpected = expects(isTrial() ? nextSlot().day : today(), active, data.overrides);
+  const isExpected = expects(isTrial() ? nextSlot().day : today(), active, data.overrides, data.terms);
   const isHere = (kid) => { const { key, record } = statusOf(kid); return key === 'late-out' || record?.mass_session === active.id; };
   const onDuty = data.kids.filter((kid) => isExpected(kid) || isHere(kid));
   const showAll = data.showAll || !data.kids.some(isExpected);
@@ -479,7 +478,27 @@ async function pasteKids(form) {
   closeSheet();
   await loadCoordinator();
   toast([`${added} anak baru`, moved && `${moved} pindah kelompok`, families && `${families} kakak adik`, list.staff.length && `${list.staff.length} pengurus`].filter(Boolean).join(', '));
-  if (unknown.length) openSheet('Tidak ketemu', `<h2>Nama ini tidak ketemu</h2><ul class="duties">${unknown.map((name) => `<li><b>${esc(name)}</b></li>`).join('')}</ul><button type="button" class="big" data-do="close-sheet">Oke</button>`);
+  lost = unknown.map((name) => ({ name, family: list.families.find((names) => names.includes(name)) }));
+  askLost();
+}
+
+/** Names under "Kakak adik" that are in no kelompok, one at a time. The kelompok of the brother or sister is one tap away. */
+let lost = [];
+function askLost() {
+  if (!lost.length) return;
+  const [{ name, family }] = lost;
+  const sibling = data.kids.find((kid) => kid.group_code && family.some((other) => other !== name && sameName(other) === sameName(kid.display_name)));
+  openSheet(`${name} belum punya kelompok`, `<h2>${esc(name)} belum punya kelompok</h2>${sibling ? `<p class="hint">Kakak adiknya, ${esc(firstName(sibling.display_name))}, di kelompok ${esc(sibling.group_code)}</p>
+    <button type="button" class="big" data-do="add-lost" data-group="${esc(sibling.group_code)}">Masukkan ke ${esc(sibling.group_code)}</button>` : '<p class="hint">Tulis namanya di bawah satu kelompok, lalu tempel lagi</p>'}
+    <button type="button" class="big quiet" data-do="skip-lost">Lewati</button>`);
+}
+const nextLost = () => { lost = lost.slice(1); if (lost.length) askLost(); else closeSheet(); };
+async function addLost(group) {
+  const [{ name, family }] = lost;
+  await api('import_participants', { body: { participants: [{ display_name: name, group_code: group }], families: [family] } });
+  await loadCoordinator();
+  nextLost();
+  toast(`${firstName(name)} ke kelompok ${group}`);
 }
 
 const askReset = (id) => openSheet('Sandi baru', `<h2>Ganti sandi ${esc(firstName(kidById(id).display_name))}?</h2>
@@ -557,11 +576,13 @@ export const coordinatorActions = {
   remove: ({ id }) => askRemove(id),
   'remove-yes': ({ id }) => removeKid(id),
   'paste-kids': pasteSheet,
+  'add-lost': ({ group }) => addLost(group),
+  'skip-lost': nextLost,
   'new-kid': newKidSheet,
 };
 
 /** A search or a full list opened on one tab must not follow the coordinator to the next. */
-export const resetFilters = () => { data = { ...data, query: '', showAll: false, officers: null, leveling: null, sibling: '', letter: '', draft: null }; };
+export const resetFilters = () => { data = { ...data, query: '', showAll: false, officers: null, leveling: null, sibling: '', letter: data.draft ? data.letter : '' }; };
 export const coordinatorInputs = { ...guardInputs, ...groupInputs };
 export const pickGroup = (group) => update({ group });
 

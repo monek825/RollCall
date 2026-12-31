@@ -47,15 +47,34 @@ export function quarterActions({ save, need, passwords, needPassword, freeUserna
     quarter_plan: (db) => ({ terms: db.terms, staff: staffList(db), duty: db.duty, absences: db.absences }),
     save_groups(db, body) {
       const known = new Set(db.users.filter((user) => user.role !== 'supervisor').map((user) => user.id));
-      const { from, to, members, pics } = body;
+      const { from, to, members, pics, is_new } = body;
       need(DAY.test(from) && DAY.test(to) && from < to && members.every((one) => isGroup(one.group_code)), 'request_failed');
+      // Two pengurus made the same quarter: the second must see the first one before replacing it.
+      need(!is_new || !db.terms.some((one) => one.from === from), 'changed_elsewhere');
       const term = { from, to, members: members.filter((one) => known.has(one.participant_id)), pics: pics.filter((pic) => known.has(pic)) };
       const next = startTerms({ ...db, terms: [...db.terms.filter((one) => one.from !== from), term] });
       save(next);
       return { terms: next.terms };
     },
+    /** Moves some children in a saved quarter, or makes one PIC. Only the change is sent, so two pengurus can do this at the same time. */
+    move_in_term(db, body) {
+      const known = new Set(db.users.filter((user) => user.role !== 'supervisor').map((user) => user.id));
+      const term = db.terms.find((one) => one.from === body.from);
+      need(term, 'changed_elsewhere');
+      need(body.members.every((one) => isGroup(one.group_code) && known.has(one.participant_id)), 'request_failed');
+      const moving = new Set(body.members.map((one) => one.participant_id));
+      const members = [...term.members.filter((one) => !moving.has(one.participant_id)), ...body.members];
+      const letterOf = (child) => members.find((one) => one.participant_id === child)?.group_code;
+      need(!body.pic || letterOf(body.pic), 'request_failed');
+      const stay = term.pics.filter((pic) => !moving.has(pic) && !(body.pic && letterOf(pic) === letterOf(body.pic)));
+      const next = { ...term, members, pics: body.pic ? [...stay, body.pic] : stay };
+      const terms = db.terms.map((one) => (one === term ? next : one));
+      save({ ...db, terms });
+      return { terms };
+    },
     save_mass_group_assignments(db, body) {
       need(body.assignments.every((one) => DAY.test(one.day) && findSession(one.mass_session) && isGroup(one.group_code)), 'request_failed');
+      need(body.assignments.every((one) => typeof one.before !== 'string' || (db.overrides[slotKey(one.day, one.mass_session)] || '') === one.before), 'changed_elsewhere');
       const fresh = Object.fromEntries(body.assignments.map((one) => [slotKey(one.day, one.mass_session), one.group_code]));
       save({ ...db, overrides: { ...db.overrides, ...fresh } });
       return { ok: true };

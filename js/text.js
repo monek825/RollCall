@@ -41,6 +41,8 @@ const ERRORS = {
   mass_past: 'Tanggal sudah lewat.',
   mass_exists: 'Misa ini sudah ada.',
   mass_in_use: 'Sudah ada yang hadir. Tidak bisa dihapus.',
+  mass_replaced: 'Misa biasa hari ini sudah ada absennya.',
+  changed_elsewhere: 'Baru diubah pengurus lain. Cek lagi.',
   storage_full: 'Memori HP penuh. Belum tersimpan.',
   staff_exists: 'Nama ini sudah ada.',
   photo_invalid: 'Pilih foto lain.',

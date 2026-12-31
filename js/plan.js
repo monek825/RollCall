@@ -139,9 +139,10 @@ function back() {
 async function saveStep(button) {
   const { name, slots } = step();
   const masses = slots.filter((slot) => slot.on).map(({ day, time, site }) => ({ day, time, site }));
+  const off = slots.filter((slot) => !slot.on).map(({ day, time, site }) => ({ day, time, site }));
   button.disabled = true;
   try {
-    const { items } = await api('save_special_masses', { body: { name, days: stepDays(), masses } });
+    const { items } = await api('save_special_masses', { body: { name, days: stepDays(), masses, off } });
     host.saved(items);
   } catch (error) {
     button.disabled = false;

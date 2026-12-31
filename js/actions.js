@@ -1,9 +1,8 @@
 // Every rule of the parish. The sample in a browser (demo.js) and the real server (server/parish.js) both run this file,
 // so what people try in the sample is what the server does. A handler gets the whole data and saves a changed copy.
-import { dayKey, findSession, isPractice, nextDuty, nextPractice, sessionsFor, SITES, slotKey, useSpecials } from './schedule.js';
+import { dayKey, findSession, groupOn, isPractice, nextDuty, nextPractice, sessionsFor, SITES, slotKey, useSpecials } from './schedule.js';
 import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
 import { LEVELS, hasAccount, matchRoster, sameName } from './people.js';
-import { groupOn } from './maker.js';
 import { firstName, toUsername } from './text.js';
 import { cleanBody, cleanParams } from './shapes.js';
 import { importPeople, quarterActions, startTerms } from './actions-quarter.js';
@@ -169,6 +168,13 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
 
   const PIC_ACTIONS = picActions({ save, need, id, finished, dutyReply, codes });
 
+  /** Would these Misa besar push out a usual Mass that already has children marked? */
+  function hidesAttendance(db, items, days) {
+    const idsOn = (list) => { useSpecials(list); return days.flatMap((day) => sessionsFor(day).map((one) => slotKey(day, one.id))); };
+    const after = new Set(idsOn(items));
+    return idsOn(db.specials).some((slot) => !after.has(slot) && db.attendance.some((r) => slotKey(r.day, r.mass_session) === slot && !isMistake(r)));
+  }
+
   const COORDINATOR_ACTIONS = {
     ...quarterActions({ save, need, passwords, needPassword, freeUsername }),
     participants(db, body, params) {
@@ -301,9 +307,9 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       return { ok: true };
     },
     special_masses: (db) => ({ items: db.specials }),
-    /** Makes this the full list of Masses for one feast. One that already has petugas or attendance always stays. */
+    /** Adds `masses` to one feast and takes out those in `off`. One that another pengurus just added is in neither list and stays; so does one with petugas or attendance. */
     save_special_masses(db, body) {
-      const { name, days, masses } = body;
+      const { name, days, masses, off } = body;
       const isValid = (m) => /^\d{4}-\d{2}-\d{2}$/.test(m.day) && /^\d{2}:\d{2}$/.test(m.time) && SITES.includes(m.site) && days.includes(m.day);
       need(name && name.length <= 40 && masses.every(isValid), 'mass_incomplete');
       const key = (m) => `${m.day} ${m.time} ${m.site}`;
@@ -313,11 +319,13 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       need(!masses.some((m) => others.some((other) => key(other) === key(m))), 'mass_exists');
       const isUsed = (m) => m.participant_ids.length || db.attendance.some((r) => r.mass_session === m.id && !isMistake(r));
       const wanted = new Map(masses.map((m) => [key(m), m]));
-      const kept = before.filter((m) => wanted.has(key(m)) || isUsed(m));
+      const gone = new Set(off?.map(key));
+      const kept = before.filter((m) => wanted.has(key(m)) || isUsed(m) || (off && !gone.has(key(m))));
       const known = new Set(kept.map(key));
       const fresh = [...wanted.values()].filter((m) => !known.has(key(m)));
       need(fresh.every((m) => m.day >= dayKey()), 'mass_past');
       const items = [...others, ...kept, ...fresh.map(({ day, time, site }) => ({ id: `big_${id()}`, name, day, time, site, participant_ids: [] }))];
+      need(!hidesAttendance(db, items, fresh.map((m) => m.day)), 'mass_replaced');
       save({ ...db, specials: items });
       return { items };
     },

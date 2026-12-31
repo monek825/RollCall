@@ -110,9 +110,17 @@ export function upcomingRota(overrides = {}, now = new Date()) {
 /** The letters on duty at a usual Mass or at practice, on any day. Empty when it is not filled in. */
 export const lettersAt = (day, session, overrides = {}) => (isPractice(session.id) ? practiceGroups(day, overrides) : groupAt(day, session, overrides));
 
+/** A child's kelompok by day: a quarter that is saved but has not started yet already counts for its own days. */
+export const groupOn = (terms, kid) => (day) => {
+  const begun = (terms || []).filter((term) => term.from <= day).sort((a, b) => b.from.localeCompare(a.from));
+  const member = begun.flatMap((term) => term.members).find((one) => one.participant_id === kid.id);
+  return member ? member.group_code : kid.group_code || '';
+};
+
 /** Is this child expected here? By group for a usual Mass or practice, by name for a Misa besar. */
-export function expects(day, session, overrides = {}) {
+export function expects(day, session, overrides = {}, terms = []) {
   if (session.participant_ids) return (kid) => session.participant_ids.includes(kid.id);
+  if (isPractice(session.id)) return (kid) => practises(day, groupOn(terms, kid), overrides);
   const groups = lettersAt(day, session, overrides);
   return (kid) => !!kid.group_code && groups.includes(kid.group_code);
 }
@@ -133,6 +141,11 @@ export function practiceGroups(day, overrides = {}) {
   if (weekdayOf(day) !== 6 || specialsOn(day).length) return '';
   return dutyGroups(addDays(day, 1), overrides) + dutyGroups(addDays(day, 7), overrides);
 }
+/** Practice is for a coming Mass, so the kelompok on the day of that Mass counts: the last practice of a quarter is already for the next one. */
+function practises(day, groupOf, overrides) {
+  const serves = (on) => !!groupOf(on) && dutyGroups(on, overrides).includes(groupOf(on));
+  return !!practiceGroups(day, overrides) && (serves(addDays(day, 1)) || serves(addDays(day, 7)));
+}
 const dutyGroups = (day, overrides) => weekendMasses(day).filter((session) => !isReplaced(day, session)).map((session) => groupAt(day, session, overrides)).join('');
 
 /** The day of the next practice, or an empty string. `group` is a letter or a function of the day. Practice counts as running for two hours. */
@@ -140,8 +153,6 @@ export function nextPractice(group, now = Date.now(), overrides = {}, isServed =
   const twoHours = 2 * 60 * 60 * 1000;
   const groupOf = typeof group === 'function' ? group : () => group;
   const today = dayKey(new Date(now));
-  // The kelompok on the day of the Mass counts: the last practice of a quarter is already for the next one.
-  const serves = (day) => !!groupOf(day) && dutyGroups(day, overrides).includes(groupOf(day));
   return Array.from({ length: PRACTICE_LOOKAHEAD_DAYS }, (_, i) => addDays(today, i)).find((day) => (
-    practiceGroups(day, overrides) && (serves(addDays(day, 1)) || serves(addDays(day, 7))) && sessionStart(day, { time: PRACTICE_TIME }) + twoHours > now && !isServed(day, PRACTICE_SESSION.id))) || '';
+    practises(day, groupOf, overrides) && sessionStart(day, { time: PRACTICE_TIME }) + twoHours > now && !isServed(day, PRACTICE_SESSION.id))) || '';
 }

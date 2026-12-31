@@ -349,7 +349,13 @@ document.addEventListener('change', (event) => {
 // Fresh status when the phone is opened again, and once a minute while it is in use.
 const idle = () => state.user && !document.hidden && !document.querySelector('dialog[open]');
 document.addEventListener('visibilitychange', () => { if (state.user && !document.hidden) listen(onChange); if (!idle()) return; refresh(); if (state.tab === 'qr') drawQr().catch(() => {}); });
-setInterval(() => { if (idle()) refresh(); }, REFRESH_MS);
+// A pengurus phone asks for a lot, so while the server can say "changed" by itself it only asks now and then.
+const LIVE_STAFF_EVERY = 3;
+let minutes = 0;
+setInterval(() => {
+  minutes += 1;
+  if (idle() && (state.user.role !== 'supervisor' || !isLive() || minutes % LIVE_STAFF_EVERY === 0)) refresh();
+}, REFRESH_MS);
 
 window.addEventListener('online', () => { if (state.isOffline) start(); else if (state.user) { listen(onChange); if (idle()) refresh(); } });
 

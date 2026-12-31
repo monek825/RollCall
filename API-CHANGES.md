@@ -40,7 +40,7 @@ New role `pic`: a child who also looks after one group. A PIC may do everything 
 | `import_participants` | supervisor | `participants`: `display_name`, `group_code`, sometimes `level`; `families`: lists of names; `staff`: `name`, `group_code` | `added`, `moved`, `families`, `unknown` (names in `families` that nobody has). Known names only change group and level |
 | `remove_participant` | supervisor | `participant_id` | `ok`. Removes the child with attendance, stars and thanks |
 | `special_masses` | supervisor | none | `items`: `id`, `name`, `day`, `time`, `site`, `participant_ids` |
-| `save_special_masses` | supervisor | `name`, `days`, `masses` (`day`, `time`, `site`) | `items`: all Misa besar. Makes `masses` the full list for that name on those days: adds new ones, keeps known ones with their petugas, removes the rest. One with petugas or attendance is never removed here. Refuse a new one in the past, an unknown church, and one that another Misa besar already has at that day, time and church |
+| `save_special_masses` | supervisor | `name`, `days`, `masses` and `off` (`day`, `time`, `site`) | `items`: all Misa besar. With `off`, only those are taken out and any other Mass stays; `mass_replaced` when it would push out a usual Mass that has attendance. Without `off`: Makes `masses` the full list for that name on those days: adds new ones, keeps known ones with their petugas, removes the rest. One with petugas or attendance is never removed here. Refuse a new one in the past, an unknown church, and one that another Misa besar already has at that day, time and church |
 | `save_special_mass` | supervisor | `id`, `add`, `remove` (lists of children) | `mass`. Changes the petugas of one Mass. Only the change is sent, so two pengurus can choose at the same time |
 | `set_level` | supervisor | `participant_id`, `level`: `senior`, `pmb` or empty | `ok` |
 | `remove_special_mass` | supervisor | `id` | `ok`. Refuse it once somebody is marked as here |
@@ -54,8 +54,9 @@ The phone calculates (`js/maker.js`), the server only checks and stores. The rul
 | Action | Body | Reply |
 |---|---|---|
 | `quarter_plan` | none | `terms` (saved quarters that have not started), `staff`, `duty`, `absences` |
-| `save_groups` | `from`, `to`, `members` (`participant_id`, `group_code`), `pics` (ids) | `terms`. One quarter per `from`; saving again replaces it |
-| `save_mass_group_assignments` | `assignments` (`day`, `mass_session`, `group_code`) | `ok`. Many at once, all or nothing |
+| `save_groups` | `from`, `to`, `members` (`participant_id`, `group_code`), `pics` (ids) | `terms`. One quarter per `from`; saving again replaces it, but with `is_new` true a quarter that exists is `changed_elsewhere` |
+| `move_in_term` | `from`, `members` (only the children who move), `pic` (optional, one child) | `terms`. Changes a saved quarter; `changed_elsewhere` when it is gone |
+| `save_mass_group_assignments` | `assignments` (`day`, `mass_session`, `group_code`, optional `before`) | `ok`. Many at once, all or nothing. When `before` is no longer the letter: `changed_elsewhere` |
 | `save_duty` | `duty` (`"day|mass_session"` to two staff ids, empty when nobody), `absences` (Saturday to staff ids) | `ok`. Only the sent keys change |
 | `save_staff` | `id` (empty for a new one), `name`, `group_code` | `staff`. One pengurus per kelompok: a new one takes over. A known name is `staff_exists` |
 | `remove_staff` | `id` | `ok`. Also empties their places in `duty` |

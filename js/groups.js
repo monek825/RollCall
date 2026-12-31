@@ -1,7 +1,7 @@
 // Jadwal, Kelompok: makes the kelompok of a quarter. Asks who are kakak adik, keeps them together, and lets a pengurus move anybody.
 import { api } from './api.js';
-import { dayKey, GROUPS } from './schedule.js';
-import { groupOn, makeGroups, quartersFrom } from './maker.js';
+import { dayKey, GROUPS, groupOn } from './schedule.js';
+import { makeGroups, quartersFrom } from './maker.js';
 import { sameName } from './people.js';
 import { errorText, esc, firstName, quarterName, shortName } from './text.js';
 import { avatar, closeSheet, head, openSheet, personRow, toast } from './ui.js';
@@ -59,24 +59,25 @@ function moveSheet(id) {
     ${letters('move-to', letter, `data-id="${esc(id)}"`)}${letter && !isPic(kid) ? `<button type="button" class="big quiet" data-do="make-pic" data-id="${esc(id)}">Jadikan PIC</button>` : ''}`);
 }
 const membersNow = () => Object.fromEntries(Object.entries(shownGroups()).flatMap(([letter, kids]) => (letter ? kids.map((kid) => [kid.id, letter]) : [])));
-/** Changes the draft, or saves a quarter that was already saved. */
-async function apply(members, pics) {
+/** Changes the draft, or saves a quarter that was already saved: then only the change goes out. */
+async function apply(moves, pics, pic) {
   closeSheet();
-  if (draft()) { change({ draft: { ...draft(), members, pics } }); return; }
-  const { from, to } = savedTerm();
-  const { terms } = await api('save_groups', { body: body({ quarter: { from, to }, members, pics }) });
+  if (draft()) { change({ draft: { ...draft(), members: { ...membersNow(), ...moves }, pics } }); return; }
+  const { terms } = await api('move_in_term', { body: { from: savedTerm().from, members: memberList(moves), ...(pic ? { pic } : {}) } });
   change({ terms });
 }
-const body = ({ quarter, members, pics }) => ({ from: quarter.from, to: quarter.to, pics, members: Object.entries(members).map(([participant_id, group_code]) => ({ participant_id, group_code })) });
+const memberList = (members) => Object.entries(members).map(([participant_id, group_code]) => ({ participant_id, group_code }));
+const body = ({ quarter, members, pics, isNew }) => ({ from: quarter.from, to: quarter.to, pics, members: memberList(members), is_new: isNew });
 async function moveTo({ id, group }) {
   const family = familyOf(kidById(id)).map((kid) => kid.id);
-  await apply({ ...membersNow(), ...Object.fromEntries(family.map((one) => [one, group])) }, (draft() || savedTerm()).pics.filter((pic) => !family.includes(pic)));
+  await apply(Object.fromEntries(family.map((one) => [one, group])), (draft() || savedTerm()).pics.filter((pic) => !family.includes(pic)));
   toast(`${family.map((one) => firstName(kidById(one).display_name)).join(', ')} ke kelompok ${group}`);
 }
 async function makePic(id) {
   if (!kidById(id).username) { toast(errorText({ code: 'no_account' }), { error: true }); return; }
   const members = membersNow();
-  await apply(members, [...(draft() || savedTerm()).pics.filter((pic) => members[pic] !== members[id]), id]);
+  // With their letter: a child added after this quarter was saved is not in it yet.
+  await apply({ [id]: members[id] }, [...(draft() || savedTerm()).pics.filter((pic) => members[pic] !== members[id]), id], id);
   toast(`${firstName(kidById(id).display_name)} PIC kelompok ${members[id]}`);
 }
 
@@ -141,7 +142,7 @@ function divide() {
   const kids = data().kids.map((kid) => ({ ...kid, group_code: groupOn(data().terms, kid)(quarter.from) }));
   const { groups, pics } = makeGroups({ kids, letters: GROUPS, staff: data().staff, keep, seed: Date.now() });
   const members = Object.fromEntries(Object.entries(groups).flatMap(([letter, ids]) => ids.map((id) => [id, letter])));
-  change({ part: 'groups', letter: '', draft: { kind: 'groups', quarter, members, pics: Object.values(pics).filter(Boolean) } });
+  change({ part: 'groups', letter: '', draft: { kind: 'groups', quarter, isNew: !data().terms.some((term) => term.from === quarter.from), members, pics: Object.values(pics).filter(Boolean) } });
 }
 async function saveDraft(button) {
   button.disabled = true;
@@ -150,6 +151,7 @@ async function saveDraft(button) {
     await api('save_groups', { body: body(draft()) });
   } catch (error) {
     button.disabled = false;
+    if (error.code === 'changed_elsewhere') { change({ draft: null, letter: '', term: quarter.from }); await reload(); }
     throw error;
   }
   change({ draft: null, letter: '', term: quarter.from > dayKey() ? quarter.from : '' });
