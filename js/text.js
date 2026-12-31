@@ -16,6 +16,9 @@ const ERRORS = {
   login_required: 'Masuk lagi, ya.',
   forbidden: 'Tidak boleh membuka ini.',
   network_error: 'Tidak ada internet.',
+  qr_unknown: 'Ini bukan QR misdinar.',
+  qr_old: 'QR lama. Minta anak buka lagi.',
+  qr_no_child: 'Anak ini belum terdaftar.',
   photo_invalid: 'Pilih foto lain.',
 };
 export const errorText = (error) => ERRORS[error?.code] || 'Gagal. Coba lagi.';

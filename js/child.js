@@ -1,4 +1,4 @@
-// The child's app: Tugas (home), Bintang (stars), Saya (me).
+// The child's app: Tugas (home), QR (shown to the coordinator), Bintang (stars), Saya (me).
 // Every screen says one thing: a picture, one sentence, at most one button.
 import { api, apiAll } from './api.js';
 import { dayKey, findSession } from './schedule.js';
@@ -6,14 +6,23 @@ import { isDone, isOpen } from './attendance.js';
 import { clock, errorText, esc, firstName, shortDate, weekdayName } from './text.js';
 import { confetti, icon } from './art.js';
 import { tabBar, toast } from './ui.js';
+import { qrPicture, qrText } from './qr.js';
 
-const TABS = [['home', 'home', 'Tugas'], ['stars', 'star', 'Bintang'], ['me', 'person', 'Saya']];
+const TABS = [['home', 'home', 'Tugas'], ['qr', 'qr', 'QR'], ['stars', 'star', 'Bintang'], ['me', 'person', 'Saya']];
 const LOGO = '<img class="logo" src="./img/logo-misdinar.png" width="660" height="536" alt="Misdinar Santo Rafael">';
 const churchPhoto = (site) => `<img class="church ${/Pegangsaan/.test(site) ? '' : 'statue'}" src="./img/${/Pegangsaan/.test(site) ? 'pegangsaan' : 'yakobus'}.webp" width="1000" height="750" alt="${esc(site)}">`;
 
 const empty = { records: [], claimed: new Set(), points: 0, duty: null, claiming: false, failed: false };
 let data = empty;
-export const resetChild = () => { data = empty; };
+export const resetChild = () => { data = empty; qr = ''; };
+
+// Redrawn while it is on screen, because the scanner refuses an old code.
+let qr = '';
+export async function drawQr(user) {
+  qr = await qrPicture(qrText(user.id));
+  const image = document.querySelector('.qr');
+  if (image) image.src = qr;
+}
 
 export async function loadChild() {
   const [records, rewards, next] = await Promise.allSettled([
@@ -34,22 +43,29 @@ const waitingStars = () => data.records.filter((r) => isDone(r) && !data.claimed
 const page = (picture, title, text = '', button = '') => `<div class="picture${button || picture.includes('church') ? '' : ' close-by'}">${picture}</div>
   <div class="say"><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${button}</div>`;
 
+const SHOW_QR = '<button type="button" class="big" data-do="tab" data-id="qr">Tunjukkan QR</button>';
+const here = () => page(`<span class="mark">${icon('check')}</span>`, 'Kamu hadir!', 'Setelah pulang, ambil bintang');
+
+function myQr() {
+  if (data.records.some(isOpen)) return here();
+  return page(`<img class="qr" src="${qr}" width="300" height="300" alt="QR kamu">`, 'Tunjukkan ke kakak');
+}
+
 function home() {
   if (data.failed && !data.records.length) {
     return page(LOGO, 'Tidak bisa dimuat', '', '<button type="button" class="big" data-do="refresh">Coba lagi</button>');
   }
-  const active = data.records.find(isOpen);
-  if (active) return page(`<span class="mark">${icon('check')}</span>`, 'Kamu hadir!', 'Setelah pulang, ambil bintang');
+  if (data.records.some(isOpen)) return here();
   const waiting = waitingStars().length;
   if (waiting) {
     return page(`<button type="button" class="star-big" data-do="claim" tabindex="-1" aria-hidden="true">${icon('star')}</button>`, 'Tugas selesai!', '',
       `<button type="button" class="big" data-do="claim" data-key="claim"${data.claiming ? ' disabled' : ''}>Ambil ${waiting > 1 ? `${waiting} ` : ''}bintang</button>`);
   }
   const session = data.duty && findSession(data.duty.mass_session);
-  if (!session) return page(LOGO, 'Belum ada tugas');
+  if (!session) return page(LOGO, 'Belum ada tugas', '', SHOW_QR);
   const { day } = data.duty;
   const when = day === dayKey() ? 'hari ini' : `${esc(weekdayName(day))}, ${esc(shortDate(day))}`;
-  return page(churchPhoto(session.site), `Kamu tugas ${when}`, `Jam ${clock(session.time)} di ${esc(session.site)}`);
+  return page(churchPhoto(session.site), `Kamu tugas ${when}`, `Jam ${clock(session.time)} di ${esc(session.site)}`, SHOW_QR);
 }
 
 /** One drawn star per earned star, so the picture and the number always agree. */
@@ -61,7 +77,7 @@ function stars() {
 }
 
 export function childScreen(tab, meScreen) {
-  const body = tab === 'stars' ? stars() : tab === 'me' ? meScreen : home();
+  const body = tab === 'qr' ? myQr() : tab === 'stars' ? stars() : tab === 'me' ? meScreen : home();
   return `<main class="screen one" data-screen="${tab}">${body}</main>${tabBar(TABS, tab)}`;
 }
 

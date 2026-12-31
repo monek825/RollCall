@@ -3,11 +3,12 @@ import { demoEnabled } from './demo.js';
 import { errorText, esc, toUsername } from './text.js';
 import { icon } from './art.js';
 import { avatar, closeSheet, hideToast, openSheet, toast } from './ui.js';
-import { childScreen, claimStars, loadChild, resetChild } from './child.js';
+import { childScreen, claimStars, drawQr, loadChild, resetChild } from './child.js';
 import { connect, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters } from './coordinator.js';
 import { readPhoto } from './photo.js';
 
 const REFRESH_MS = 60000;
+const QR_REFRESH_MS = 15000;
 const app = document.getElementById('app');
 let state = { user: null, tab: 'home', name: '', error: '', sending: false };
 
@@ -105,7 +106,7 @@ async function savePhoto(file) {
 
 const actions = {
   ...coordinatorActions,
-  tab: ({ id }) => { hideToast(); resetFilters(); state = { ...state, tab: id }; render(); window.scrollTo(0, 0); },
+  tab: ({ id }) => { hideToast(); resetFilters(); state = { ...state, tab: id }; render(); window.scrollTo(0, 0); return id === 'qr' ? drawQr(state.user) : null; },
   refresh,
   claim: () => claimStars(state.user, render),
   'end-party': () => document.querySelector('#party dialog').close(),
@@ -144,8 +145,11 @@ document.addEventListener('change', (event) => {
 
 // Fresh status when the phone is opened again, and once a minute while it is in use.
 const idle = () => state.user && !document.hidden && !document.querySelector('dialog[open]');
-document.addEventListener('visibilitychange', () => { if (idle()) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!idle()) return; refresh(); if (state.tab === 'qr') drawQr(state.user); });
 setInterval(() => { if (idle()) refresh(); }, REFRESH_MS);
+
+// While a child holds up the QR: a new code, and a check whether they were just marked.
+setInterval(() => { if (idle() && state.tab === 'qr') { drawQr(state.user); refresh(); } }, QR_REFRESH_MS);
 
 (async function start() {
   if (!hasToken()) { render(); return; }

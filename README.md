@@ -8,6 +8,8 @@ python3 -m http.server 8831 --bind 127.0.0.1
 
 Open http://127.0.0.1:8831 . On this computer the app uses sample data saved in the browser. Child: `misdi`, coordinator: `admin`, password `123456` (also `siti` and `kakak`, password `contoh123`). These are sample logins only: never create them on the real server. The sample also runs on `*.github.io`, `*.vercel.app` and with `?demo=1`: there, every phone keeps its own data and nothing is shared. Everywhere else the app calls `/functions/v1/app`.
 
+QR check-in: the child opens the QR tab, the coordinator taps Scan QR under Absen. The camera needs HTTPS or localhost. `js/vendor/` holds jsQR 1.4.0 (Apache-2.0, reads) and qrcode-generator 2.0.4 (MIT, draws), both unchanged.
+
 Tests: `node --test test/*.mjs`
 
 Before going live, read `API-CHANGES.md`. Design sources: `design/reference-map.md`.

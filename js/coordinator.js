@@ -4,6 +4,8 @@ import { currentSession, dayKey, findSession, groupFor, GROUPS, sessionsFor, ses
 import { isDone, isMistake, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, toUsername, weekdayName } from './text.js';
 import { icon } from './art.js';
+import { readQr } from './qr.js';
+import { openScanner } from './scan.js';
 import { avatar, closeSheet, hideToast, openSheet, tabBar, toast } from './ui.js';
 
 const TABS = [['roll', 'check', 'Absen'], ['rota', 'calendar', 'Jadwal'], ['kids', 'people', 'Anak'], ['me', 'person', 'Saya']];
@@ -113,7 +115,7 @@ function roll() {
   const picks = masses.length > 1 ? `<div class="masses">${masses.map((mass) => (
     `<button type="button" class="mass" data-do="mass" data-id="${mass.id}" data-key="mass-${mass.id}" aria-label="${clock(mass.time)} ${esc(mass.site)}" aria-pressed="${mass.id === active.id}">${clock(mass.time)}</button>`)).join('')}</div>` : '';
   return `${head('Siapa hadir?', `${clock(active.time)} ${esc(active.site)}`, dayPicker())}${picks}
-    <div class="pad">${showAll ? searchBox(data.kids.length) : ''}
+    <div class="pad">${data.kids.length ? `<button type="button" class="big scan" data-do="scan" data-key="scan">${icon('qr')}Scan QR</button>` : ''}${showAll ? searchBox(data.kids.length) : ''}
     ${data.kids.length ? grid(shown) : '<p class="hint">Belum ada anak</p><button type="button" class="big" data-do="new-kid">Tambah anak</button>'}
     ${showAll ? '' : '<button type="button" class="big quiet" data-do="show-all" data-key="show-all">Anak lain</button>'}
     ${isAnyoneHere ? '<button type="button" class="big quiet" data-do="all-out" data-key="all-out">Semua pulang</button>' : ''}</div>`;
@@ -127,7 +129,7 @@ const setBusy = (id, on) => {
 const setToday = (id, record) => data.kids.map((kid) => (kid.id === id ? { ...kid, today: record } : kid));
 const withoutOpen = (id) => data.open.filter((record) => record.participant_id !== id);
 
-async function send(kid, type) {
+async function send(kid, type, onError = (error) => toast(errorText(error), { error: true })) {
   if (data.busy.has(kid.id)) return false;
   const before = data.open.filter((record) => record.participant_id === kid.id);
   const guess = { id: `wait-${kid.id}`, participant_id: kid.id, day: today(), mass_session: session().id, punch_in: new Date().toISOString(), punch_out: null };
@@ -143,10 +145,25 @@ async function send(kid, type) {
     return true;
   } catch (error) {
     update({ busy: setBusy(kid.id, false), open: [...withoutOpen(kid.id), ...before] });
-    toast(errorText(error), { error: true });
+    onError(error);
     loadCoordinator().catch(() => {});
     return false;
   }
+}
+
+/** Marks the child in a scanned QR. It only ever marks as here, so scanning twice is harmless. */
+async function markScanned(text) {
+  const { id, error } = readQr(text);
+  if (error) return { ok: false, message: errorText({ code: error }) };
+  // Added on another phone a moment ago: look once more before giving up.
+  if (!kidById(id)) await loadCoordinator().catch(() => {});
+  const kid = kidById(id);
+  if (!kid) return { ok: false, message: errorText({ code: 'qr_no_child' }) };
+  const { key, record } = statusOf(kid);
+  if (key === 'in' && record.mass_session === session().id) return { ok: true, person: kid, message: 'Sudah hadir' };
+  let problem = null;
+  const ok = await send(kid, 'in', (failure) => { problem = failure; });
+  return { ok, person: kid, message: ok ? 'Hadir' : errorText(problem) };
 }
 
 function tapTile(id) {
@@ -333,6 +350,7 @@ export function coordinatorScreen(tab, meScreen) {
 
 export const coordinatorActions = {
   tile: ({ id }) => tapTile(id),
+  scan: () => { hideToast(); openScanner(`${clock(session().time)} ${session().site}`, markScanned); },
   'show-all': () => update({ showAll: true }),
   mass: ({ id }) => { update({ sessionId: id, showAll: false, query: '' }); return loadCoordinator(); },
   out: ({ id }) => { closeSheet(); return send(kidById(id), 'out').then((ok) => ok && toast(`${firstName(kidById(id).display_name)} pulang`)); },
