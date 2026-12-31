@@ -14,7 +14,7 @@ export const tabsFor = (user) => (user.role === 'pic' ? [...CHILD_TABS.slice(0, 
 const LOGO = '<img class="logo" src="./img/logo-misdinar.png" width="660" height="536" alt="Misdinar Santo Rafael">';
 const churchPhoto = (site) => `<img class="church" src="./img/${/Pegangsaan/.test(site) ? 'pegangsaan' : 'yakobus'}.webp" alt="${esc(site)}">`;
 
-const empty = { records: [], claimed: new Set(), points: 0, groupPoints: 0, thanks: [], duty: null, practice: '', claiming: false, failed: false };
+const empty = { records: [], claimed: new Set(), points: 0, groupPoints: 0, thanks: [], duty: null, practice: '', claiming: false, failed: false, isLoaded: false };
 let data = empty;
 export const resetChild = () => { data = empty; qr = ''; drawnAt = 0; resetPic(); };
 
@@ -35,20 +35,24 @@ export async function loadChild(user) {
   const [records, rewards, next] = await Promise.allSettled([
     apiAll('my_attendance', {}, 10), api('my_service_rewards'), api('my_next_duty'), user.role === 'pic' ? loadPic() : null,
   ]);
+  // What could not be loaded stays as it was: no answer is not the same as no duty.
+  const broken = [records, rewards, next].find((part) => part.status === 'rejected');
   data = {
     ...data,
-    failed: records.status === 'rejected',
+    failed: !!broken,
+    isLoaded: data.isLoaded || !broken,
     records: records.value || data.records,
     claimed: rewards.value ? new Set(rewards.value.claimed_attendance_ids) : data.claimed,
     points: rewards.value ? Number(rewards.value.points) || 0 : data.points,
-    groupPoints: Number(rewards.value?.group_points) || 0,
-    thanks: rewards.value?.thanks_from || [],
-    duty: next.value?.duty || null,
-    practice: next.value?.practice || '',
+    groupPoints: rewards.value ? Number(rewards.value.group_points) || 0 : data.groupPoints,
+    thanks: rewards.value ? rewards.value.thanks_from || [] : data.thanks,
+    duty: next.value ? next.value.duty || null : data.duty,
+    practice: next.value ? next.value.practice || '' : data.practice,
   };
-  if (data.failed) throw records.reason;
+  if (broken) throw broken.reason;
 }
 
+const notLoaded = () => page(LOGO, 'Tidak bisa dimuat', '', '<button type="button" class="big" data-do="refresh">Coba lagi</button>');
 const waitingStars = () => data.records.filter((r) => isDone(r) && !isPractice(r.mass_session) && !data.claimed.has(r.id));
 /** Text may be one line or a list of lines. */
 const page = (picture, title, text = [], button = '') => `<div class="picture">${picture}</div>
@@ -64,9 +68,6 @@ function myQr(name) {
 }
 
 function home(name, user) {
-  if (data.failed && !data.records.length) {
-    return page(LOGO, 'Tidak bisa dimuat', '', '<button type="button" class="big" data-do="refresh">Coba lagi</button>');
-  }
   if (data.records.some(isOpen)) return here(name);
   const waiting = waitingStars().length;
   if (waiting) {
@@ -114,7 +115,7 @@ export function childScreen(tab, meScreen, user) {
   if (tab === 'me') return `<main class="screen me" data-screen="me">${meScreen}</main>`;
   if (tab === 'team') return picScreen(user);
   const name = esc(firstName(user.display_name));
-  const body = tab === 'qr' ? myQr(name) : tab === 'stars' ? stars(user) : home(name, user);
+  const body = tab === 'qr' ? myQr(name) : !data.isLoaded ? notLoaded() : tab === 'stars' ? stars(user) : home(name, user);
   return `<main class="screen one ${body.includes('class="church"') ? 'photo-page' : 'deep'}" data-screen="${tab}">${body}</main>`;
 }
 

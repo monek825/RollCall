@@ -8,11 +8,33 @@ export const sameName = (name) => String(name || '').normalize('NFD').replace(/[
 
 const LEVEL_MARK = /\s*\((senior|misdinar|pmb)\)$/i;
 const heading = (line) => {
-  const letter = line.match(/^kelompok\s+([a-z])\b/i)?.[1].toUpperCase();
+  const letter = (line.match(/^(?:kelompok|kelompk|klp|kel)\b[\s.:-]*([a-z])\b/i) || line.match(/^([a-z])$/i))?.[1].toUpperCase();
   if (letter) return { kind: GROUPS.includes(letter) ? 'group' : '', group: letter };
-  if (/^kakak adik$/i.test(line)) return { kind: 'family' };
+  if (/^kakak[\s/-]*(ber)?adik$/i.test(line)) return { kind: 'family' };
   return /^pengurus$/i.test(line) ? { kind: 'staff' } : null;
 };
+/** The lines without what WhatsApp and Excel put around them: bullets, stars, numbers and invisible signs. */
+const linesOf = (text) => String(text || '').split(/\r?\n/).map((line) => line.replace(/[\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '')
+  .replace(/^(?:[\s*_\-\u2013\u2014\u2022\u00b7\u25cf\u25aa\u25e6]+|\d+[.)]?\s*)+/, '').replace(/[\s*_:]+$/, '').replace(/\s+/g, ' '));
+
+/** What would silently put a child in the wrong kelompok, in words for the pengurus. Empty when the list is clear. */
+export function listProblem(text) {
+  const seen = new Map();
+  let group = '';
+  for (const line of linesOf(text)) {
+    const next = heading(line);
+    if (next?.kind === '') return `Kelompok ${next.group} tidak ada.`;
+    if (!next && /^(kelompok|kel|klp|pengurus|kakak)\b/i.test(line)) return `Baris ini tidak jelas: ${line.slice(0, 40)}`;
+    if (next) { group = next.group || ''; continue; }
+    if (!group || !line || line.startsWith('#')) continue;
+    const name = line.replace(LEVEL_MARK, '');
+    const other = seen.get(sameName(name));
+    if (other && other !== group) return `${name} ada di kelompok ${other} dan ${group}.`;
+    seen.set(sameName(name), group);
+  }
+  return '';
+}
+
 /**
  * Reads a pasted list. "Kelompok A" is followed by one name per line, "Budi Santoso (PMB)" also gives the level.
  * "Kakak adik" is followed by "Budi Santoso + Siti Santoso", "Pengurus" by "Ayu (A)". Numbers in front and lines with # are skipped.
@@ -20,8 +42,7 @@ const heading = (line) => {
 export function parseList(text) {
   let part = { kind: '' };
   const list = { participants: [], families: [], staff: [] };
-  for (const line of String(text || '').split(/\r?\n/)) {
-    const clean = line.trim().replace(/^\d+[.)]?\s*/, '').replace(/\s+/g, ' ');
+  for (const clean of linesOf(text)) {
     const next = heading(clean);
     if (next) { part = next; continue; }
     if (!clean || clean.startsWith('#')) continue;
@@ -40,14 +61,24 @@ export function parseList(text) {
   return list;
 }
 
-/** Children on the pasted list who have no account yet and whose name holds every word that was typed. */
-export function matchRoster(users, name, group) {
+/** The children who can be meant by a typed name: the same name, else one that holds all words of the other. With the wrong kelompok only the whole name counts. */
+function findByName(users, name, group) {
   const typed = sameName(name);
-  const waiting = users.filter((user) => !user.username && user.group_code === group);
-  const exact = waiting.filter((user) => sameName(user.display_name) === typed);
-  if (exact.length || !typed) return exact;
-  return waiting.filter((user) => {
-    const words = sameName(user.display_name).split(' ');
-    return typed.split(' ').every((word) => words.includes(word));
+  if (!typed) return [];
+  const isExact = (user) => sameName(user.display_name) === typed;
+  const holds = (some, all) => some.every((word) => all.includes(word));
+  const mates = users.filter((user) => user.group_code === group);
+  const exact = mates.filter(isExact);
+  if (exact.length) return exact;
+  const similar = mates.filter((user) => {
+    const [mine, listed] = [typed.split(' '), sameName(user.display_name).split(' ')];
+    // An entry of one word, "Maria", can be any Maria: a double entry is better than somebody else's attendance.
+    return holds(mine, listed) || (listed.length > 1 && holds(listed, mine));
   });
+  return similar.length || !typed.includes(' ') ? similar : users.filter(isExact);
 }
+/** Children on the pasted list who have no account yet. */
+export const matchRoster = (users, name, group) => findByName(users.filter((user) => !user.username), name, group);
+/** Somebody who forgot their account, or whose first try got lost on bad internet. One word is too little to say so. */
+export const hasAccount = (users, name, group) => new Set(sameName(name).split(' ')).size > 1
+  && findByName(users.filter((user) => user.username && user.role !== 'supervisor' && sameName(user.display_name).includes(' ')), name, group).length > 0;

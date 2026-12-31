@@ -85,6 +85,7 @@ test('a coordinator who picked a church stays at that church', () => {
   assert.equal(currentSession('2027-01-03', at0705, 'Pegangsaan Dua').id, 'sun_0730_p2');
   const saturday = (time) => currentSession('2027-01-02', Date.parse(`2027-01-02T${time}:00+07:00`), 'Pegangsaan Dua').id;
   assert.equal(saturday('16:45'), 'sat_1700_yakobus');
+  assert.equal(saturday('17:45'), 'sat_1700_yakobus');
   assert.equal(saturday('18:15'), 'sat_1830_latihan');
 });
 

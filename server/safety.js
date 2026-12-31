@@ -101,5 +101,6 @@ export function createBrake(sql) {
       sql('INSERT INTO tries (key, count, until) VALUES (?, 1, ?) ON CONFLICT (key) DO UPDATE SET count = count + 1', key, now + ms);
     },
     clear: ([key]) => sql('DELETE FROM tries WHERE key = ?', key),
+    clearLogins: (name) => sql("DELETE FROM tries WHERE key IN (?, ?, ?) OR (key LIKE 'login %' AND substr(key, ?) = ?)", `login ${name}`, `all ${name}`, `in ${name}`, -name.length - 1, ` ${name}`),
   };
 }

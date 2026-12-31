@@ -5,6 +5,8 @@ const ERRORS = {
   weak_password: 'Sandi minimal 10, jangan angka saja.',
   too_many_tries: 'Terlalu sering. Coba lagi nanti.',
   join_code_wrong: 'Minta link daftar ke pengurus.',
+  join_code_old: 'Link ini sudah lama. Minta link baru.',
+  has_account: 'Kamu sudah punya akun. Tekan Masuk.',
   setup_code_wrong: 'Link ini salah.',
   setup_done: 'Sudah ada pengurus. Masuk saja.',
   own_account: 'Ini akunmu. Ganti sandi di Saya.',
@@ -13,7 +15,7 @@ const ERRORS = {
   username_taken: 'Nama sudah dipakai.',
   invalid_username: 'Nama terlalu pendek.',
   invalid_password: 'Sandi minimal 8 huruf.',
-  easy_password: 'Sandi ini mudah ditebak.',
+  easy_password: 'Mudah ditebak. Tambah kata lain.',
   invalid_display_name: 'Isi nama dulu.',
   already_punched_in: 'Anak ini belum pulang dari Misa lain.',
   no_open_punch: 'Anak ini sudah pulang.',
@@ -72,7 +74,7 @@ export function shortName(person, everybody) {
 }
 export const initials = (name) => {
   const parts = String(name || '?').trim().split(/\s+/);
-  return (parts.length > 1 ? parts[0][0] + parts.at(-1)[0] : parts[0].slice(0, 2)).toUpperCase();
+  return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0].slice(0, 2)).toUpperCase();
 };
 
 export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => (

@@ -20,12 +20,14 @@ const GUESS_ERRORS = new Set(['invalid_credentials', 'incorrect_password', 'join
  * Wrong guesses as [key, most, for how long, own]. Any full one stops the action before a password is even checked.
  * With `own`, the limit leaves alone whoever has hardly guessed themself: else a stranger could lock an account by guessing at it.
  */
-function limitsFor(action, body, user, place) {
+function limitsFor(action, body, user, place, isChild) {
   const quarter = 15 * MINUTE_MS;
   if (action === 'login') {
     const name = String(body.username).slice(0, 64);
     const own = `login ${place} ${name}`;
-    return [[own, 10, quarter], [`login ${name}`, 100, DAY_MS, own], [`login ${place}`, 200, quarter], [`day ${place}`, 1000, DAY_MS]];
+    const limits = [[own, 10, quarter], [`login ${name}`, 100, DAY_MS, own], [`login ${place}`, 200, quarter], [`day ${place}`, 1000, DAY_MS]];
+    // A child's password is short, so many addresses together may not go on for ever. One or two cannot reach this.
+    return isChild ? [...limits, [`all ${name}`, 2500, DAY_MS]] : limits;
   }
   if (action === 'change_password' && user) return [[`old ${user.id}`, 10, quarter]];
   if (action === 'register' && user?.role !== 'supervisor') return [[`link ${place}`, 60, quarter]];
@@ -39,17 +41,29 @@ function quotaFor(action, body, user, place) {
   return user && (action === 'change_password' || action === 'update_profile') ? [[`own ${user.id}`, 30, DAY_MS]] : [];
 }
 
+/** Naming petugas concerns only the children named. Null when a Misa besar itself is new, gone or moved: that changes the schedule of everybody. */
+function renamedOfficers(before, after) {
+  const old = new Map(before.map((mass) => [mass.id, mass]));
+  const isSame = before.length === after.length && after.every((mass) => ['name', 'day', 'time', 'site'].every((key) => old.get(mass.id)?.[key] === mass[key]));
+  if (!isSame) return null;
+  return after.flatMap(({ id, participant_ids: now }) => {
+    const then = old.get(id).participant_ids;
+    return [...now.filter((child) => !then.includes(child)), ...then.filter((child) => !now.includes(child))];
+  });
+}
+
 /** Staff changes concern the pengurus; one child's row concerns that child and their PIC; the schedule concerns everybody. */
 function listenersOf(parts, before, after) {
   const kinds = new Set(parts.map(([kind]) => kind));
-  const isForAll = ['specials', 'terms', 'overrides', 'groups_since'].some((kind) => kinds.has(kind));
-  const children = new Set(parts.flatMap(([kind, key, rows]) => {
+  const renamed = kinds.has('specials') ? renamedOfficers(before.specials, after.specials) : [];
+  const isForAll = !renamed || ['terms', 'overrides', 'groups_since'].some((kind) => kinds.has(kind));
+  const children = new Set([...(renamed || []), ...parts.flatMap(([kind, key, rows]) => {
     if (kind === 'claims' || kind === 'thanks' || kind === 'users') return [key];
     if (kind !== 'attendance') return [];
     const old = new Set(before.attendance);
     const now = new Set(after.attendance);
     return [...(rows || []).filter((row) => !old.has(row)), ...before.attendance.filter((row) => row.day === key && !now.has(row))].map((row) => row.participant_id);
-  }));
+  })]);
   const groups = new Set(after.users.filter((user) => children.has(user.id)).map((user) => user.group_code).filter(Boolean));
   const isOnlyStars = [...kinds].every((kind) => kind === 'claims' || kind === 'thanks');
   return (user) => {
@@ -109,7 +123,10 @@ export function createParish({ sql, atomic, setupCode = '', notify = () => {}, d
     const now = new Map(draft.users.map((user) => [user.id, user]));
     for (const user of db.users) {
       if (now.get(user.id) === user) continue;
-      if (now.get(user.id)?.password !== user.password) sessions.closeAll(user.id, exceptHash);
+      if (now.get(user.id)?.password !== user.password) {
+        sessions.closeAll(user.id, exceptHash);
+        if (user.username) brake.clearLogins(user.username); // a new password also ends the wait after wrong ones
+      }
       if (!now.has(user.id)) sql('DELETE FROM photos WHERE user_id = ?', user.id);
     }
     return parts;
@@ -146,7 +163,8 @@ export function createParish({ sql, atomic, setupCode = '', notify = () => {}, d
     const user = session && db.users.find((one) => one.id === session.user_id);
     if (action === 'photo') return photo(params, user);
     need(isObject && (method === 'POST' || READS.has(action)), 'request_failed');
-    const limits = limitsFor(action, body, user, place);
+    const isChild = action === 'login' && db.users.some((one) => one.username === body.username && one.role !== 'supervisor');
+    const limits = limitsFor(action, body, user, place, isChild);
     const quota = quotaFor(action, body, user, place);
     const isBlocked = (limit) => brake.isFull(limit) && (!limit[3] || brake.isFull([limit[3], FREE_TRIES]));
     need(!limits.some(isBlocked) && !quota.some(brake.isFull), 'too_many_tries');

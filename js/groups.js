@@ -83,11 +83,13 @@ async function makePic(id) {
 // --- making them, one question at a time ---
 
 let making = { quarter: null, keep: false, chosen: [] };
+/** Not the running quarter once everybody has a kelompok: "Acak semua" would change today's kelompok at once. */
+const quarterChoices = () => quartersFrom(dayKey()).filter((quarter) => quarter.from > dayKey() || !data().kids.some((kid) => kid.group_code));
 function askQuarter() {
-  const quarters = quartersFrom(dayKey());
+  const quarters = quarterChoices();
   openSheet('Kelompok baru', `<h2>Untuk kapan?</h2><div class="slots">${quarters.map((quarter, i) => `<button type="button" class="slot choice" data-do="groups-when" data-id="${i}"><span><strong>${quarterName(quarter)}</strong>${quarter.to.slice(0, 4)}</span></button>`).join('')}</div>`);
 }
-const lastName = (kid) => sameName(kid.display_name).split(' ').slice(1).at(-1) || '';
+const lastName = (kid) => sameName(kid.display_name).split(' ').slice(1).pop() || '';
 /** Children with the same last name, while at least one of them was never asked about. */
 function namesakes() {
   const byName = new Map();
@@ -185,7 +187,7 @@ export const groupActions = {
   'move-to': moveTo,
   'make-pic': ({ id }) => makePic(id),
   'make-groups': askQuarter,
-  'groups-when': ({ id }) => { making = { quarter: quartersFrom(dayKey())[id], keep: false, chosen: [] }; askFamily(); },
+  'groups-when': ({ id }) => { making = { quarter: quarterChoices()[id], keep: false, chosen: [] }; askFamily(); },
   'toggle-family': ({ id }) => {
     making = { ...making, chosen: making.chosen.includes(id) ? making.chosen.filter((one) => one !== id) : [...making.chosen, id] };
     askFamily();

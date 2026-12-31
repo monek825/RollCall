@@ -1,5 +1,5 @@
 // The coordinator's app: Absen (tap a face), Jadwal (which group), Aktif (who serves most), Anak (children).
-import { api, apiAll } from './api.js';
+import { api, apiAll, isNoAnswer } from './api.js';
 import { demoEnabled } from './demo.js';
 import { currentSession, dayKey, expects, findSession, GROUPS, isFarFrom, isPractice, nextDuty, sessionsFor, sessionStart, slotKey, upcomingRota, useSpecials } from './schedule.js';
 import { bySlot } from './feasts.js';
@@ -7,7 +7,7 @@ import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName } from './text.js';
 import { byLevel, feastOf, levelPage, massChips, officersPage, specialList } from './special.js';
 import { connectPlan, editTimes, forgetPlan, planActions, planForms } from './plan.js';
-import { LEVELS, parseList } from './people.js';
+import { LEVELS, listProblem, parseList } from './people.js';
 import { createAccount, easyPassword, loginCard } from './logins.js';
 import { groupOn } from './maker.js';
 import { connectBook, EMPTY_BOOK } from './book.js';
@@ -16,7 +16,7 @@ import { guardActions, guardForms, guardInputs, guardPage } from './guard.js';
 import { groupActions, groupInputs, groupsPage, siblingNames, siblingPage } from './groups.js';
 import { icon } from './art.js';
 import { openScanner } from './scan.js';
-import { avatar, closeSheet, head, hideToast, openSheet, personRow, plainRow, toast } from './ui.js';
+import { avatar, closeSheet, head, hideToast, openSheet, personRow, plainRow, showProblem, toast } from './ui.js';
 
 export const COORDINATOR_TABS = [['roll', 'check', 'Absen'], ['rota', 'calendar', 'Jadwal'], ['stats', 'star', 'Aktif'], ['kids', 'people', 'Anak'], ['me', 'person', 'Saya']];
 const STATS_STEP = 20;
@@ -71,21 +71,41 @@ const PERIODS = [['month', 'Bulan ini', () => `${today().slice(0, 8)}01`], ['all
 const loadStats = async () => (await api('service_stats', { params: { since: PERIODS.find(([key]) => key === data.period)[2]() } })).items;
 
 let loadRun = 0;
+// An answer that was on its way while something was being saved is old news: it would undo the tap on screen, so it is asked again.
+let saves = 0;
+let isSaving = 0;
+let isMissed = false;
+const saveStarts = () => { saves += 1; isSaving += 1; };
+function saveEnds() {
+  isSaving -= 1;
+  if (isSaving || !isMissed) return;
+  isMissed = false;
+  loadCoordinator().catch(() => {});
+}
 export async function loadCoordinator() {
   loadRun += 1;
   const run = loadRun;
+  const seen = saves;
+  const isOld = () => isSaving > 0 || seen !== saves;
   try {
     // Asked first: a Misa besar today is one of the Masses to choose from.
     const { items } = await api('special_masses').catch(() => ({ items: data.specials }));
-    useSpecials(items);
-    data = { ...data, specials: [...items].sort(bySlot) };
+    if (!isOld()) {
+      useSpecials(items);
+      data = { ...data, specials: [...items].sort(bySlot) };
+    }
     keepSessionCurrent();
     const issues = await api('anomalies');
     const open = await closeForgotten(issues.open_sessions || []).catch(() => issues.open_sessions || []);
     const [roster, rota, stats, book] = await Promise.all([
       api('participants', { params: { mass_session: data.sessionId } }), api('mass_group_assignments'), loadStats().catch(() => null), api('quarter_plan').catch(() => ({})),
     ]);
-    if (run !== loadRun || data.busy.size) return;
+    if (run !== loadRun) return;
+    if (isOld()) {
+      isMissed = true;
+      if (!isSaving) { isMissed = false; await loadCoordinator(); }
+      return;
+    }
     const overrides = Object.fromEntries((rota.assignments || []).map((a) => [slotKey(a.day, a.mass_session), a.group_code]));
     update({ kids: roster.participants || [], open, overrides, stats, ...book, failed: false });
   } catch (error) {
@@ -143,11 +163,15 @@ function noMass() {
   return `${head('Tidak ada Misa', text, dayPicker())}<div class="pad"><p class="hint">Hari ini tidak ada absen</p></div>`;
 }
 
+/** An empty parish: the one thing to do first. */
+const startHere = () => `${head('Belum ada anak', 'Mulai dari daftar anak')}<div class="pad"><button type="button" class="big" data-do="paste-kids">Tempel daftar</button><button type="button" class="big quiet" data-do="new-kid">Tambah satu anak</button></div>`;
+
 /** Only the group on duty, plus whoever is already here. Everybody else is one tap away. */
 function roll() {
   if (data.viewDay && data.viewDay !== today()) return pastDay();
   const masses = massesToday();
   const active = session();
+  if (!data.kids.length) return startHere();
   if (!active) return noMass();
   const isExpected = expects(isTrial() ? nextSlot().day : today(), active, data.overrides);
   const isHere = (kid) => { const { key, record } = statusOf(kid); return key === 'late-out' || record?.mass_session === active.id; };
@@ -157,8 +181,8 @@ function roll() {
   const others = data.kids.filter((kid) => !shown.includes(kid));
   const isAnyoneHere = data.kids.some((kid) => isOpen(statusOf(kid).record));
   return `${head('Siapa hadir?', `${isTrial() ? 'Contoh: ' : ''}${massText(active)}`, dayPicker(), massChips(masses, active, 'mass'))}
-    <div class="pad">${data.kids.length ? `<button type="button" class="big scan" data-do="scan" data-key="scan">${icon('qr')}Scan QR</button>` : ''}${data.kids.length ? searchBox() : ''}
-    ${data.kids.length ? `${grid(shown, others)}${NOT_FOUND}` : '<p class="hint">Belum ada anak</p><button type="button" class="big" data-do="new-kid">Tambah anak</button>'}
+    <div class="pad"><button type="button" class="big scan" data-do="scan" data-key="scan">${icon('qr')}Scan QR</button>${searchBox()}
+    ${grid(shown, others)}${NOT_FOUND}
     ${showAll ? '' : '<button type="button" class="big quiet" data-do="show-all" data-key="show-all">Anak lain</button>'}
     ${isAnyoneHere ? '<button type="button" class="big quiet" data-do="all-out" data-key="all-out">Semua pulang</button>' : ''}</div>`;
 }
@@ -173,6 +197,7 @@ const withoutOpen = (id) => data.open.filter((record) => record.participant_id !
 
 async function send(kid, type, onError = (error) => toast(errorText(error), { error: true })) {
   if (data.busy.has(kid.id)) return false;
+  saveStarts();
   const before = data.open.filter((record) => record.participant_id === kid.id);
   const guess = { id: `wait-${kid.id}`, participant_id: kid.id, day: today(), mass_session: session().id, punch_in: new Date().toISOString(), punch_out: null };
   update({ heldAt: Date.now(), busy: setBusy(kid.id, true), open: type === 'in' ? [...withoutOpen(kid.id), guess] : data.open });
@@ -188,8 +213,10 @@ async function send(kid, type, onError = (error) => toast(errorText(error), { er
   } catch (error) {
     update({ busy: setBusy(kid.id, false), open: [...withoutOpen(kid.id), ...before] });
     onError(error);
-    loadCoordinator().catch(() => {});
+    isMissed = true;
     return false;
+  } finally {
+    saveEnds();
   }
 }
 
@@ -197,12 +224,14 @@ async function send(kid, type, onError = (error) => toast(errorText(error), { er
 async function markScanned(text) {
   let id = '';
   try { ({ participant_id: id } = await api('read_code', { body: { code: text } })); } catch (error) {
-    return { ok: false, again: error.code === 'network_error', message: errorText(error) };
+    return { ok: false, again: isNoAnswer(error), message: errorText(error) };
   }
   // Added on another phone a moment ago: look once more before giving up.
   if (!kidById(id)) await loadCoordinator().catch(() => {});
   const kid = kidById(id);
   if (!kid) return { ok: false, message: errorText({ code: 'qr_no_child' }) };
+  // Tapped a moment ago and still being sent: not here until the server says so.
+  if (data.busy.has(id)) return { ok: false, again: true, person: kid, message: 'Masih dikirim' };
   const { key, record } = statusOf(kid);
   if (key === 'in' && record.mass_session === session().id) return { ok: true, person: kid, message: 'Sudah hadir' };
   if (key === 'done') return { ok: true, person: kid, message: 'Sudah pulang' };
@@ -285,7 +314,8 @@ async function allOut() {
 // --- Jadwal ---
 
 const rotaTab = () => {
-  if (data.officers) return officersPage(officersMass(), feastOf(officersMass(), data.specials), data.officers.order.map(kidById).filter(Boolean), searchBox(), NOT_FOUND);
+  // The Mass may be gone meanwhile: its time was changed, or another pengurus removed it.
+  if (data.officers && officersMass()) return officersPage(officersMass(), feastOf(officersMass(), data.specials), data.officers.order.map(kidById).filter(Boolean), searchBox(), NOT_FOUND);
   return { mass: rotaPage, guard: guardPage, groups: groupsPage }[data.part]();
 };
 
@@ -299,27 +329,29 @@ function openOfficers(id) {
   window.scrollTo(0, 0);
 }
 /** Saves in the order of the taps; a failed save shows what the server really has. */
-function saveOfficers(participantIds) {
-  const mass = { ...officersMass(), participant_ids: participantIds };
-  update({ specials: data.specials.map((m) => (m.id === mass.id ? mass : m)), query: '' });
-  saving = saving.then(() => api('save_special_mass', { body: { id: mass.id, participant_ids: participantIds } })).catch((error) => {
+function saveNext(action, body) {
+  saveStarts();
+  saving = saving.then(() => api(action, { body })).catch((error) => {
     toast(errorText(error), { error: true });
-    return loadCoordinator().catch(() => {});
-  });
+    isMissed = true;
+  }).finally(saveEnds);
   return saving;
 }
-function toggleOfficer(id) {
-  const { participant_ids: chosen } = officersMass();
-  return saveOfficers(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
+function saveOfficers({ add = [], remove = [] }) {
+  const now = officersMass();
+  const mass = { ...now, participant_ids: [...new Set([...now.participant_ids, ...add])].filter((id) => !remove.includes(id)) };
+  update({ specials: data.specials.map((m) => (m.id === mass.id ? mass : m)), query: '' });
+  return saveNext('save_special_mass', { id: mass.id, add, remove });
 }
-export const addGroupOfficers = (group) => group && saveOfficers([
-  ...new Set([...officersMass().participant_ids, ...data.kids.filter((kid) => kid.group_code === group).map((kid) => kid.id)]),
-]);
+function toggleOfficer(id) {
+  return saveOfficers(officersMass().participant_ids.includes(id) ? { remove: [id] } : { add: [id] });
+}
+export const addGroupOfficers = (group) => group && saveOfficers({ add: data.kids.filter((kid) => kid.group_code === group).map((kid) => kid.id) });
 connectPlan({
   masses: () => data.specials,
   saved: (items) => { useSpecials(items); update({ specials: [...items].sort(bySlot) }); },
 });
-const askRemoveSpecial = (id) => openSheet('Hapus Misa', `<h2>Hapus ${esc(officersMass().name)}?</h2><p class="hint">Daftar petugasnya ikut hilang</p>
+const askRemoveSpecial = (id) => openSheet('Hapus Misa', `<h2>Hapus Misa ini?</h2><p class="hint">${esc(officersMass().name)}, ${esc(weekdayName(officersMass().day))} ${esc(shortDate(officersMass().day))}, ${clock(officersMass().time)}. Daftar petugasnya ikut hilang</p>
   <button type="button" class="big red" data-do="remove-special-yes" data-id="${esc(id)}">Ya, hapus</button><button type="button" class="big quiet" data-do="close-sheet">Tidak</button>`);
 async function removeSpecial(id) {
   closeSheet();
@@ -356,12 +388,14 @@ const groupSelect = (input, current, none, attrs = '') => `<select data-input="$
 
 function kids() {
   if (data.leveling) return levelPage(data.leveling.level, data.leveling.order.map(kidById).filter(Boolean), data.kids, searchBox(), NOT_FOUND);
-  const shown = data.kids.filter((kid) => !data.group || kid.group_code === data.group);
+  if (!data.kids.length) return startHere();
+  // The others are in the page but hidden, so the search finds everybody.
+  const isOther = (kid) => data.group && kid.group_code !== data.group;
   return `${head('Anak', '', `<button type="button" class="round add" data-do="new-kid" aria-label="Tambah anak">${icon('plus')}</button>`)}
     <div class="pad">${groupSelect('group', data.group, 'Semua')}${searchBox()}
-    ${data.kids.length ? '<button type="button" class="big quiet" data-do="levels" data-id="senior" data-key="levels">Atur senior dan PMB</button>' : ''}
-    ${byLevel(shown, (kid) => personRow(kid, `data-do="kid" data-key="kid-${esc(kid.id)}"`, { note: [kid.group_code && `Kelompok ${kid.group_code}`, kid.role === 'pic' && 'PIC'].filter(Boolean).join(', ') }))}
-    ${shown.length ? NOT_FOUND : '<p class="hint">Belum ada anak</p>'}</div>`;
+    <button type="button" class="big quiet" data-do="levels" data-id="senior" data-key="levels">Atur senior dan PMB</button>
+    ${byLevel(data.kids, (kid) => personRow(kid, `data-do="kid" data-key="kid-${esc(kid.id)}"${isOther(kid) ? ' data-other hidden' : ''}`, { note: [kid.group_code && `Kelompok ${kid.group_code}`, kid.role === 'pic' && 'PIC'].filter(Boolean).join(', ') }))}
+    ${data.kids.every(isOther) ? '<p class="hint">Belum ada anak</p>' : ''}${NOT_FOUND}</div>`;
 }
 
 const dutyRow = (record) => {
@@ -404,11 +438,7 @@ export async function saveGroup(id, group) {
 /** Shown at once and saved behind it, one after the other. */
 export function saveLevel(id, level) {
   update({ kids: data.kids.map((kid) => (kid.id === id ? { ...kid, level } : kid)), query: '' });
-  saving = saving.then(() => api('set_level', { body: { participant_id: id, level } })).catch((error) => {
-    toast(errorText(error), { error: true });
-    return loadCoordinator().catch(() => {});
-  });
-  return saving;
+  return saveNext('set_level', { participant_id: id, level });
 }
 function openLevels(level) {
   const order = [...data.kids].sort((a, b) => (b.level === level) - (a.level === level)).map((kid) => kid.id);
@@ -441,8 +471,10 @@ const newKidSheet = () => openSheet('Anak baru', `<h2>Anak baru</h2><form data-f
 const pasteSheet = () => openSheet('Tempel daftar', `<h2>Tempel daftar</h2><form data-form="paste-kids" novalidate>
   <label>Kelompok, lalu satu nama per baris<textarea name="list" rows="8" autocomplete="off" spellcheck="false" placeholder="Kelompok A&#10;Budi Santoso&#10;Siti Lestari"></textarea></label><button class="big">Tambah</button></form>`);
 async function pasteKids(form) {
+  const problem = listProblem(form.elements.list.value);
+  if (problem) { showProblem(form, 'list', problem); return; }
   const list = parseList(form.elements.list.value);
-  if (!Object.values(list).some((part) => part.length)) { toast('Tulis Kelompok A, lalu nama di bawahnya.', { error: true }); return; }
+  if (!Object.values(list).some((part) => part.length)) { showProblem(form, 'list', 'Tulis Kelompok A, lalu nama di bawahnya.'); return; }
   const { added, moved, families, unknown = [] } = await api('import_participants', { body: list });
   closeSheet();
   await loadCoordinator();
@@ -485,7 +517,7 @@ const loading = () => '<p class="hint loading" role="status">Memuat</p>';
 export function coordinatorScreen(tab, meScreen) {
   const views = { roll, rota: rotaTab, stats, kids };
   let body = tab === 'me' ? meScreen : '';
-  if (!body && !data.kids) body = data.failed ? '<div class="under"><h1>Tidak bisa dimuat</h1><button type="button" class="big" data-do="refresh">Coba lagi</button></div>' : loading();
+  if (!body && !data.kids) body = data.failed ? '<div class="say loading"><h1>Tidak bisa dimuat</h1><button type="button" class="big" data-do="refresh">Coba lagi</button></div>' : loading();
   // Opened from a child's sheet, which is on more than one tab.
   if (!body && kidById(data.sibling)) body = siblingPage(searchBox(), NOT_FOUND);
   return `<main class="screen ${tab === 'me' ? 'me' : 'wide'}" data-screen="${tab}">${body || views[tab]()}</main>`;

@@ -25,6 +25,7 @@ function open(onChange) {
     wait = Math.min(wait * 2, LONGEST_WAIT_MS);
   });
 }
+export const isLive = () => socket?.readyState === WebSocket.OPEN;
 export function listen(onChange) {
   if (demoEnabled()) return;
   isWanted = true;

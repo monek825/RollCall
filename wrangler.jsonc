@@ -7,7 +7,7 @@
   "preview_urls": false,
   "build": { "command": "node server/build.mjs" },
   "assets": { "directory": "./server/public", "run_worker_first": ["/functions/*"] },
-  "ratelimits": [{ "name": "DOOR", "namespace_id": "8101", "simple": { "limit": 60, "period": 60 } }],
+  "ratelimits": [{ "name": "DOOR", "namespace_id": "8101", "simple": { "limit": 150, "period": 60 } }],
   "durable_objects": { "bindings": [{ "name": "PARISH", "class_name": "Parish" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Parish"] }],
   // Only our own error lines: requests carry ids of children.

@@ -20,6 +20,8 @@ const HEADERS = {
 
 const json = (reply, status = 200, headers = {}) => new Response(JSON.stringify(reply), { status, headers: { ...HEADERS, 'Content-Type': 'application/json', ...headers } });
 const addressOf = (request) => placeOf(request.headers.get('CF-Connecting-IP') || '');
+// The last one counts when an address names two actions, here and where it runs.
+const actionOf = (url) => Object.fromEntries(url.searchParams).action;
 const refuse = (status = 400) => json({ error: 'request_failed' }, status);
 const tokenOf = (request) => (request.headers.get('Cookie') || '').split(/;\s*/).find((part) => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) || '';
 export default {
@@ -34,7 +36,7 @@ export default {
       const isJson = /^application\/json\b/i.test(request.headers.get('Content-Type') || '');
       const length = request.headers.get('Content-Length');
       if (!isJson || !length || !(Number(length) <= MAX_BODY)) return refuse(413);
-      if (SLOW.has(url.searchParams.get('action')) && !(await env.DOOR.limit({ key: addressOf(request) })).success) return json({ error: 'too_many_tries' }, 429);
+      if (SLOW.has(actionOf(url)) && !(await env.DOOR.limit({ key: addressOf(request) })).success) return json({ error: 'too_many_tries' }, 429);
     } else if (request.method !== 'GET') return refuse(405);
     return env.PARISH.get(env.PARISH.idFromName('rafael'), { locationHint: 'apac' }).fetch(request);
   },

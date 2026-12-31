@@ -2,7 +2,7 @@
 // so what people try in the sample is what the server does. A handler gets the whole data and saves a changed copy.
 import { dayKey, findSession, isPractice, nextDuty, nextPractice, sessionsFor, SITES, slotKey, useSpecials } from './schedule.js';
 import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
-import { LEVELS, matchRoster, sameName } from './people.js';
+import { LEVELS, hasAccount, matchRoster, sameName } from './people.js';
 import { groupOn } from './maker.js';
 import { firstName, toUsername } from './text.js';
 import { cleanBody, cleanParams } from './shapes.js';
@@ -87,16 +87,17 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
     /** A pengurus may add a child. A child needs the link of the pengurus, because this page is open to everybody. */
     register(db, body, params, caller) {
       const isStaff = caller?.role === 'supervisor';
-      need(isStaff || !db.join_code || passwords.isSame(body.code, db.join_code), 'join_code_wrong');
+      need(isStaff || (db.join_code ? passwords.isSame(body.code, db.join_code) : isSample), 'join_code_wrong');
       need(/^[a-z0-9_]{3,32}$/.test(body.username), 'invalid_username');
       need(!db.users.some((u) => u.username === body.username), 'username_taken');
       needPassword('participant', body.password, body.username);
       need(sameName(body.display_name), 'invalid_display_name');
       // A child on the pasted list takes over that entry, so earlier attendance stays theirs. The role never comes from here.
       const listed = matchRoster(db.users, body.display_name, body.group_code || '');
-      // One word is too little to take over somebody's entry.
-      const isVague = !isStaff && listed[0] && !sameName(body.display_name).includes(' ') && sameName(listed[0].display_name) !== sameName(body.display_name);
+      // One word is too little to take over somebody's entry, also when it is typed twice.
+      const isVague = !isStaff && listed[0] && new Set(sameName(body.display_name).split(' ')).size < 2 && sameName(listed[0].display_name) !== sameName(body.display_name);
       need(listed.length < 2 && !isVague, 'name_not_unique');
+      need(isStaff || listed.length || !hasAccount(db.users, body.display_name, body.group_code || ''), 'has_account');
       const known = listed[0] || { id: id(), display_name: body.display_name, group_code: body.group_code || '', level: '', family: '' };
       const user = { ...known, username: body.username, password: passwords.hash(body.password), role: 'participant' };
       save({ ...db, users: db.users.some((u) => u.id === user.id) ? db.users.map((u) => (u.id === user.id ? user : u)) : [...db.users, user] });
@@ -114,8 +115,9 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       return { user: publicUser(next) };
     },
     change_password(db, body, params, user) {
-      need(passwords.matches(user, body.old_password), 'incorrect_password');
+      // The cheap check first: comparing a password is slow on purpose.
       needPassword(user.role, body.password, user.username);
+      need(passwords.matches(user, body.old_password), 'incorrect_password');
       setPassword(db, user.id, body.password);
       return { ok: true };
     },
@@ -138,7 +140,8 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
     my_code: (db, body, params, user) => ({ code: codes.write(user.id) }),
     my_next_duty(db, body, params, user) {
       const group = groupOn(db.terms, user);
-      return { duty: dutyReply(nextDuty(group, db.overrides, Date.now(), user.id)), practice: nextPractice(group, Date.now(), db.overrides) };
+      const isServed = (day, session) => db.attendance.some((r) => r.participant_id === user.id && r.day === day && r.mass_session === session && isDone(r) && !isMistake(r));
+      return { duty: dutyReply(nextDuty(group, db.overrides, Date.now(), user.id, isServed)), practice: nextPractice(group, Date.now(), db.overrides, isServed) };
     },
     my_service_rewards(db, body, params, user) {
       const own = db.claims.filter((c) => c.participant_id === user.id);
@@ -197,6 +200,8 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       const open = own.find(isOpen);
       const day = dayKey();
       if (body.type === 'in') {
+        // Marked on two phones at once: both are right.
+        if (open?.day === day && open.mass_session === body.mass_session) return { record: open };
         need(!open, 'already_punched_in');
         need(isSample ? findSession(body.mass_session) : sessionsFor(day).some((one) => one.id === body.mass_session), 'wrong_mass');
         // Two phones may mark the same child: one Mass is one record, because every record is worth a star.
@@ -214,6 +219,9 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       const end = Date.parse(body.punch_out);
       need(end <= Date.now() + 60000, 'invalid_punch_out');
       need(end >= Date.parse(target.punch_in), 'punch_out_before_punch_in');
+      const isDouble = isMistake(target) && end - Date.parse(target.punch_in) >= LIMITS.shortMinutes * 60000
+        && db.attendance.some((r) => r.id !== target.id && r.participant_id === target.participant_id && r.day === target.day && r.mass_session === target.mass_session && !isMistake(r));
+      need(!isDouble, 'already_done');
       const record = { ...target, punch_out: iso(end), changed_by: user.id, ...(body.note ? { audit_note: body.note } : {}) };
       // A cancelled row takes its star and its thank you back.
       const keep = (row) => !isMistake(record) || row.attendance_id !== record.id;
@@ -267,7 +275,7 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
         if (u.id === child.id) return body.is_pic ? 'pic' : 'participant';
         return u.role === 'pic' && u.group_code === child.group_code && body.is_pic ? 'participant' : u.role;
       };
-      save({ ...db, users: db.users.map((u) => ({ ...u, role: roleOf(u) })) });
+      save({ ...db, users: db.users.map((u) => (roleOf(u) === u.role ? u : { ...u, role: roleOf(u) })) });
       return { ok: true };
     },
     /** Adds the names of a pasted list. A name that is already known only moves to its new group and gets its level. */
@@ -313,11 +321,12 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       save({ ...db, specials: items });
       return { items };
     },
+    /** Only what changed, so two pengurus can choose petugas at the same time. */
     save_special_mass(db, body) {
       const before = db.specials.find((m) => m.id === body.id);
       need(before, 'request_failed');
       const known = new Set(db.users.filter(isServer).map((u) => u.id));
-      const mass = { ...before, participant_ids: [...new Set(body.participant_ids)].filter((child) => known.has(child)) };
+      const mass = { ...before, participant_ids: [...new Set([...before.participant_ids, ...body.add])].filter((child) => known.has(child) && !body.remove.includes(child)) };
       save({ ...db, specials: db.specials.map((m) => (m.id === mass.id ? mass : m)) });
       return { mass };
     },

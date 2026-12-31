@@ -5,6 +5,7 @@ import { avatar } from './ui.js';
 
 const LOOK_EVERY_MS = 150;
 const RESULT_MS = 2500;
+const SLOW_MS = 400;
 const LONGEST_SIDE = 640;
 const CAMERA_WORDS = {
   NotAllowedError: 'Izinkan kamera di pengaturan HP, lalu coba lagi.',
@@ -82,7 +83,8 @@ export function openScanner(place, onCode, noCamera = 'Tekan nama anak saja.') {
       const text = look();
       // The same phone held still is one scan, not many.
       if (text && text !== lastText) {
-        const { ok, person, message, again } = await onCode(text);
+        const slow = setTimeout(() => { if (mine === run) show('<p>Sebentar</p>'); }, SLOW_MS);
+        const { ok, person, message, again } = await onCode(text).finally(() => clearTimeout(slow));
         lastText = again ? '' : text;
         if (mine !== run) return;
         beep(ok);

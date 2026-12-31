@@ -1,5 +1,5 @@
 // The PIC's extra page: their own group. They see who comes, scan the QR and say thank you; the rest is for coordinators.
-import { api } from './api.js';
+import { api, isNoAnswer } from './api.js';
 import { isPractice, sessionStart } from './schedule.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, weekdayName } from './text.js';
 import { icon } from './art.js';
@@ -85,14 +85,18 @@ async function markScanned(code, render) {
     render();
     return { ok: true, person: team.members.find((kid) => kid.id === record.participant_id), message: is_new ? 'Hadir' : 'Sudah hadir' };
   } catch (error) {
-    return { ok: false, again: error.code === 'network_error', message: errorText(error) };
+    return { ok: false, again: isNoAnswer(error), message: errorText(error) };
   }
 }
 
+let isOpening = false;
 async function scanTeam(render) {
+  if (isOpening) return;
+  isOpening = true;
   hideToast();
-  await loadPic(); // the page may be older than the Mass
+  await loadPic().finally(() => { isOpening = false; }); // the page may be older than the Mass
   render();
+  if (document.querySelector('dialog[open]')) return;
   const { scan, failed } = team;
   if (failed) { toast(errorText({ code: 'network_error' }), { error: true }); return; }
   if (scan) { openScanner(placeOf(scan), (code) => markScanned(code, render), 'Minta pengurus absen, ya.'); return; }

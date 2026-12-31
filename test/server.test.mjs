@@ -211,11 +211,13 @@ test('one child, one Mass, one record and one star, however many phones', () => 
   const punch = (type, session = mass_session) => p.ask('punch', { token: p.boss, body: { participant_id: p.adi.id, type, mass_session: session } });
   assert.equal(punch('in', 'sat_1700_yakobus').reply.error, 'wrong_mass');
   const { record } = punch('in').reply;
-  assert.equal(punch('in').reply.error, 'already_punched_in');
+  assert.equal(punch('in').reply.record.id, record.id, 'a second phone gets the same record');
+  assert.equal(p.ok('my_next_duty', { token: p.adi.token }).duty.day, SUNDAY);
   assert.equal(p.ok('scan_member', { token: p.rina.token, body: { code: p.qr(p.adi) } }).is_new, false);
   assert.equal(p.code('claim_service_point', { token: p.adi.token, body: { attendance_id: record.id } }), 'activity_not_eligible');
   at(SUNDAY, '09:10');
   assert.equal(punch('out').status, 200);
+  assert.notEqual(p.ok('my_next_duty', { token: p.adi.token }).duty?.day, SUNDAY, 'done and gone home');
   assert.equal(punch('out').reply.error, 'no_open_punch');
   assert.equal(punch('in').reply.error, 'already_done');
   const claim = (kid = p.adi) => p.ask('claim_service_point', { token: kid.token, body: { attendance_id: record.id } }).reply;
@@ -230,6 +232,7 @@ test('one child, one Mass, one record and one star, however many phones', () => 
   const rewards = p.ok('my_service_rewards', { token: p.adi.token });
   assert.deepEqual([rewards.points, rewards.group_points, rewards.thanks_from], [0, 0, []]);
   assert.equal(punch('in').status, 200);
+  assert.equal(p.code('resolve_punch', { token: p.boss, body: { record_id: record.id, punch_out: new Date(Date.now()).toISOString() } }), 'already_done', 'an erased row stays erased');
 });
 
 test('after two hours the server signs a child out by itself', () => {
@@ -367,7 +370,7 @@ test('a new setup code replaces a lost first account, an old one never works aga
 test('one word of a name does not open somebody else\'s entry, and easy passwords are refused', () => {
   const p = parishWithPeople();
   const join = (display_name, password = 'pisang1234', username = 'tanpa') => p.code('register', { body: { username, password, display_name, group_code: 'H', code: p.link } });
-  assert.equal(join('Tanpa'), 'name_not_unique');
+  for (const vague of ['Tanpa', 'Tanpa Tanpa', ' akun  AKUN ']) assert.equal(join(vague), 'name_not_unique', vague);
   for (const easy of ['12345678', '11111111', 'password1', 'Misdinar2027', 'tanpa1234', '!!!!1234']) assert.equal(join('Tanpa Akun', easy), 'easy_password', easy);
   assert.equal(join('Tanpa Akun'), undefined);
   assert.equal(p.code('change_password', { token: p.adi.token, body: { old_password: 'pisang1234', password: 'qwerty123' } }), 'easy_password');
@@ -389,4 +392,45 @@ test('one IPv6 phone cannot pose as many', () => {
   assert.notEqual(placeOf('2001:db8:0:100::1'), same[0]);
   assert.equal(placeOf('2001:db8::1'), placeOf('2001:db8::2'));
   assert.equal(placeOf('36.68.1.2'), '36.68.1.2');
+});
+
+test('the last doors: no accounts before the first pengurus, no free password checks, an end to guessing from everywhere', () => {
+  const empty = open();
+  assert.equal(empty.code('register', { body: { username: 'adi', password: 'pisang1234', display_name: 'Adi Contoh', group_code: 'H', code: '' } }), 'join_code_wrong');
+  const p = parishWithPeople();
+  assert.equal(p.code('change_password', { token: p.adi.token, body: { old_password: 'salah', password: 'x' } }), 'invalid_password');
+  p.code('login', { address: '8.8.8.8', body: { username: 'adi', password: 'salah' } });
+  p.sql("UPDATE tries SET count = 2500 WHERE key = 'all adi'");
+  assert.equal(p.code('login', { address: '8.8.4.4', body: { username: 'adi', password: 'pisang1234' } }), 'too_many_tries');
+  p.code('login', { address: '8.8.8.8', body: { username: 'kepala', password: 'salah' } });
+  assert.equal(p.sql("SELECT count(*) AS n FROM tries WHERE key = 'all kepala'")[0].n, 0);
+});
+
+test('two pengurus choose petugas at the same time and nobody is lost', () => {
+  const p = parishWithPeople();
+  at(SUNDAY, '08:05');
+  const { items } = p.ok('save_special_masses', { token: p.boss, body: { name: 'Natal', days: ['2027-12-24'], masses: [{ day: '2027-12-24', time: '17:00', site: 'St Yakobus' }] } });
+  const change = (add, remove = []) => p.ok('save_special_mass', { token: p.boss, body: { id: items[0].id, add, remove } }).mass.participant_ids;
+  change([p.adi.id]);
+  assert.deepEqual(change([p.siti.id, 'nobody']), [p.adi.id, p.siti.id]);
+  assert.deepEqual(change([], [p.adi.id]), [p.siti.id]);
+});
+
+test('a new password from the pengurus also ends the wait after wrong ones, for that child only', () => {
+  const p = parishWithPeople();
+  const login = (username, password) => p.code('login', { address: '9.9.9.9', body: { username, password } });
+  for (let i = 0; i < 11; i += 1) { login('adi', 'salah'); login('siti', 'salah'); }
+  assert.equal(login('adi', 'pisang1234'), 'too_many_tries');
+  p.ok('reset_password', { token: p.boss, body: { participant_id: p.adi.id, password: 'gajah12345' } });
+  assert.notEqual(login('adi', 'gajah12345'), 'too_many_tries');
+  assert.equal(login('siti', 'pisang1234'), 'too_many_tries');
+});
+
+test('naming petugas tells only the children named, a new Misa besar tells everybody', () => {
+  const p = parishWithPeople();
+  at(SUNDAY, '08:05');
+  const wakes = (work) => { const from = p.heard.length; const reply = work(); return [reply, p.heard.slice(from).map(({ isListener }) => [p.adi, p.siti].map((kid) => isListener(p.parish.userById(kid.id)))).flat()]; };
+  const [{ items }, all] = wakes(() => p.ok('save_special_masses', { token: p.boss, body: { name: 'Natal', days: ['2027-12-24'], masses: [{ day: '2027-12-24', time: '17:00', site: 'St Yakobus' }] } }));
+  assert.deepEqual(all, [true, true]);
+  assert.deepEqual(wakes(() => p.ok('save_special_mass', { token: p.boss, body: { id: items[0].id, add: [p.adi.id], remove: [] } }))[1], [true, false]);
 });

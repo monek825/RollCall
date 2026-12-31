@@ -45,7 +45,7 @@ export const BODIES = {
   },
   remove_participant: { participant_id: id },
   save_special_masses: { name: text(40, 0), days: list(day, 20), masses: list(row({ day: text(20, 0), time: text(20, 0), site: text(60, 0) }), 100) },
-  save_special_mass: { id, participant_ids: list(id, PEOPLE) },
+  save_special_mass: { id, add: list(id, PEOPLE), remove: list(id, PEOPLE) },
   set_level: { participant_id: id, level: text(20, 0) },
   remove_special_mass: { id },
   save_groups: { from: day, to: day, members: list(row({ participant_id: id, group_code: letter }), PEOPLE), pics: list(id, GROUPS.length) },

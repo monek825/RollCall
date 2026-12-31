@@ -41,7 +41,7 @@ New role `pic`: a child who also looks after one group. A PIC may do everything 
 | `remove_participant` | supervisor | `participant_id` | `ok`. Removes the child with attendance, stars and thanks |
 | `special_masses` | supervisor | none | `items`: `id`, `name`, `day`, `time`, `site`, `participant_ids` |
 | `save_special_masses` | supervisor | `name`, `days`, `masses` (`day`, `time`, `site`) | `items`: all Misa besar. Makes `masses` the full list for that name on those days: adds new ones, keeps known ones with their petugas, removes the rest. One with petugas or attendance is never removed here. Refuse a new one in the past, an unknown church, and one that another Misa besar already has at that day, time and church |
-| `save_special_mass` | supervisor | `id`, `participant_ids` | `mass`. The petugas of one Mass |
+| `save_special_mass` | supervisor | `id`, `add`, `remove` (lists of children) | `mass`. Changes the petugas of one Mass. Only the change is sent, so two pengurus can choose at the same time |
 | `set_level` | supervisor | `participant_id`, `level`: `senior`, `pmb` or empty | `ok` |
 | `remove_special_mass` | supervisor | `id` | `ok`. Refuse it once somebody is marked as here |
 

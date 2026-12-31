@@ -4,7 +4,7 @@ import { icon } from './art.js';
 
 export function avatar(person, extra = '') {
   const photo = person.profile_photo;
-  if (/^(data:image\/(png|jpeg|webp);base64,|\/functions\/v1\/app\?action=photo&)/.test(photo || '')) return `<span class="avatar ${extra}"><img src="${esc(photo)}" alt=""></span>`;
+  if (/^(data:image\/(png|jpeg|webp);base64,|\/functions\/v1\/app\?action=photo&)/.test(photo || '')) return `<span class="avatar ${extra}"><img src="${esc(photo)}" alt="" loading="lazy"></span>`;
   return `<span class="avatar ${extra}" aria-hidden="true">${esc(initials(person.display_name))}</span>`;
 }
 
@@ -67,18 +67,36 @@ const toastEl = document.getElementById('toast');
 let toastTimer = 0;
 
 export function openSheet(title, html) {
+  const isNext = sheetEl.open && sheetEl.getAttribute('aria-label') !== title;
   sheetEl.setAttribute('aria-label', title);
   sheetEl.innerHTML = `<div class="sheet-body"><button type="button" class="round close" data-do="close-sheet" aria-label="Tutup">${icon('close')}</button>${html}</div>`;
+  if (toastEl.classList.contains('show')) sheetEl.append(toastEl);
   if (!sheetEl.open) sheetEl.showModal();
+  if (!isNext) return;
+  // One sheet after another: start at its top, and tell a screen reader where it is.
+  sheetEl.scrollTop = 0;
+  if (!sheetEl.contains(document.activeElement)) sheetEl.querySelector('[autofocus], .close').focus({ preventScroll: true });
 }
 export const closeSheet = () => sheetEl.close();
 sheetEl.addEventListener('click', (event) => { if (event.target === sheetEl) closeSheet(); });
 
 export const hideToast = () => { toastEl.className = 'toast'; toastEl.innerHTML = ''; };
 
+// An open sheet covers everything outside it, so the message moves into the sheet and back.
+document.addEventListener('close', () => document.body.append(toastEl), true);
+
+/** The message stands under the field that needs fixing, never on top of it. */
+export function showProblem(form, field, message) {
+  form.querySelector('.error')?.remove();
+  form.elements[field].closest('label').insertAdjacentHTML('afterend', `<p class="error" role="alert">${esc(message)}</p>`);
+  form.elements[field].focus();
+}
+
 /** A toast can carry one undo button. */
 export function toast(message, { error = false, undo = null } = {}) {
   clearTimeout(toastTimer);
+  const place = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+  if (toastEl.parentNode !== place) place.append(toastEl);
   toastEl.className = `toast show${error ? ' error' : ''}`;
   toastEl.innerHTML = `<span>${esc(message)}</span>${undo ? '<button type="button">Batal</button>' : ''}`;
   if (undo) toastEl.querySelector('button').addEventListener('click', () => { hideToast(); undo(); });

@@ -49,6 +49,7 @@ const ROTA = {
 };
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const OPEN_BEFORE_MS = 60 * 60 * 1000;
+const PRACTICE_BEFORE_MS = 30 * 60 * 1000; // the 17.00 Mass is still going on before that
 const PRACTICE_LOOKAHEAD_DAYS = 100;
 const addDays = (day, count) => new Date(Date.parse(`${day}T12:00:00Z`) + count * 86400000).toISOString().slice(0, 10);
 
@@ -76,7 +77,7 @@ export function currentSession(day, now = Date.now(), site = '') {
   const all = sessionsFor(day);
   const isNear = all.some((session) => session.site === site);
   const sessions = isNear ? all.filter((session) => session.site === site || isPractice(session.id)) : all;
-  const open = sessions.filter((session) => sessionStart(day, session) - OPEN_BEFORE_MS <= now);
+  const open = sessions.filter((session) => sessionStart(day, session) - (isPractice(session.id) ? PRACTICE_BEFORE_MS : OPEN_BEFORE_MS) <= now);
   return open[open.length - 1] || sessions[0] || null;
 }
 
@@ -117,14 +118,14 @@ export function expects(day, session, overrides = {}) {
 }
 
 /** Next Mass that has not ended yet (a Mass counts as running for two hours): the group's, or a Misa besar with this child's name.
- * `group` is a letter, or a function of the day when the kelompok changes with the quarter. */
-export function nextDuty(group, overrides = {}, now = Date.now(), childId = '') {
+ * `group` is a letter, or a function of the day when the kelompok changes with the quarter. isServed(day, session id): already done and gone home. */
+export function nextDuty(group, overrides = {}, now = Date.now(), childId = '', isServed = () => false) {
   const twoHours = 2 * 60 * 60 * 1000;
   const named = specials.filter((mass) => mass.participant_ids.includes(childId)).map((mass) => ({ day: mass.day, session: mass, group: '' }));
   const groupOf = typeof group === 'function' ? group : () => group;
   const usual = upcomingRota(overrides, new Date(now)).filter((slot) => slot.group && slot.group === groupOf(slot.day));
   const start = (slot) => sessionStart(slot.day, slot.session);
-  return [...usual, ...named].sort((a, b) => start(a) - start(b)).find((slot) => start(slot) + twoHours > now) || null;
+  return [...usual, ...named].sort((a, b) => start(a) - start(b)).find((slot) => start(slot) + twoHours > now && !isServed(slot.day, slot.session.id)) || null;
 }
 
 /** The five groups of the next day and the one of the next Saturday practise. The parish's lists since September 2026 all follow this. */
@@ -135,12 +136,12 @@ export function practiceGroups(day, overrides = {}) {
 const dutyGroups = (day, overrides) => weekendMasses(day).filter((session) => !isReplaced(day, session)).map((session) => groupAt(day, session, overrides)).join('');
 
 /** The day of the next practice, or an empty string. `group` is a letter or a function of the day. Practice counts as running for two hours. */
-export function nextPractice(group, now = Date.now(), overrides = {}) {
+export function nextPractice(group, now = Date.now(), overrides = {}, isServed = () => false) {
   const twoHours = 2 * 60 * 60 * 1000;
   const groupOf = typeof group === 'function' ? group : () => group;
   const today = dayKey(new Date(now));
   // The kelompok on the day of the Mass counts: the last practice of a quarter is already for the next one.
   const serves = (day) => !!groupOf(day) && dutyGroups(day, overrides).includes(groupOf(day));
   return Array.from({ length: PRACTICE_LOOKAHEAD_DAYS }, (_, i) => addDays(today, i)).find((day) => (
-    practiceGroups(day, overrides) && (serves(addDays(day, 1)) || serves(addDays(day, 7))) && sessionStart(day, { time: PRACTICE_TIME }) + twoHours > now)) || '';
+    practiceGroups(day, overrides) && (serves(addDays(day, 1)) || serves(addDays(day, 7))) && sessionStart(day, { time: PRACTICE_TIME }) + twoHours > now && !isServed(day, PRACTICE_SESSION.id))) || '';
 }

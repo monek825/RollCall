@@ -45,7 +45,7 @@ Then open `https://<address>/#mulai=<SETUP_CODE>` once. It makes the first pengu
 2. Anak, plus, Link daftar: share the link or its QR. Children make their own account with it. Ganti link stops the old one.
 3. Jadwal, Jaga, the people button: Buat akun for each other pengurus.
 
-**Lost the first account?** Set a new `SETUP_CODE` and open the new link. It replaces that account and signs it out everywhere. Every code works once.
+**Lost the first account?** Set a new `SETUP_CODE` and open the new link. It replaces that account and signs it out everywhere. Always make a new code, never go back to an old one.
 
 **Good to know**
 
