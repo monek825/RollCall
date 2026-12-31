@@ -1,7 +1,7 @@
 // The coordinator's app: Absen (tap a face), Jadwal (which group), Anak (children).
 import { api, apiAll } from './api.js';
-import { currentSession, dayKey, findSession, groupFor, GROUPS, sessionsFor, sessionStart, slotKey, upcomingRota } from './schedule.js';
-import { isDone, isMistake, isOpen, isOverdue } from './attendance.js';
+import { currentSession, dayKey, findSession, groupFor, GROUPS, isFarFrom, sessionsFor, sessionStart, slotKey, upcomingRota } from './schedule.js';
+import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, toUsername, weekdayName } from './text.js';
 import { icon } from './art.js';
 import { readQr } from './qr.js';
@@ -13,8 +13,11 @@ const SEARCH_FROM = 12;
 const ROTA_STEP = 12;
 const PASSWORD_WORDS = ['kucing', 'kelinci', 'mangga', 'pisang', 'bintang', 'pelangi', 'gajah', 'jerapah', 'semangka', 'kereta', 'lumba', 'matahari'];
 
+const SITE_KEY = 'rollcall.site';
+const HOLD_MS = 2 * 60 * 60 * 1000;
+
 const empty = {
-  kids: null, open: [], overrides: {}, sessionId: '', viewDay: '', dayRecords: null,
+  kids: null, open: [], overrides: {}, sessionId: '', heldAt: 0, farOk: '', viewDay: '', dayRecords: null,
   busy: new Set(), failed: false, query: '', showAll: false, group: '', rotaCount: ROTA_STEP,
 };
 let data = empty;
@@ -24,7 +27,21 @@ export const connect = (render) => { redraw = render; };
 const update = (change) => { data = { ...data, ...change }; redraw(); };
 
 const today = () => dayKey();
-const session = () => findSession(data.sessionId) || currentSession(today());
+function mySite() {
+  try { return localStorage.getItem(SITE_KEY) || ''; } catch { return ''; }
+}
+const session = () => findSession(data.sessionId) || currentSession(today(), Date.now(), mySite());
+
+/** A chosen Mass stays chosen for two hours after the last tap; then the clock decides again. */
+function keepSessionCurrent() {
+  const isHeld = Date.now() - data.heldAt < HOLD_MS && sessionsFor(today()).some((s) => s.id === data.sessionId);
+  if (!isHeld) data = { ...data, sessionId: currentSession(today(), Date.now(), mySite()).id };
+}
+function pickMass(id) {
+  try { localStorage.setItem(SITE_KEY, findSession(id).site); } catch { /* asked again next time */ }
+  update({ sessionId: id, heldAt: Date.now(), showAll: false, query: '' });
+  return loadCoordinator();
+}
 const kidById = (id) => (data.kids || []).find((kid) => kid.id === id);
 
 async function closeForgotten(open) {
@@ -37,7 +54,7 @@ let loadRun = 0;
 export async function loadCoordinator() {
   loadRun += 1;
   const run = loadRun;
-  if (!sessionsFor(today()).some((s) => s.id === data.sessionId)) data = { ...data, sessionId: currentSession(today()).id };
+  keepSessionCurrent();
   try {
     const issues = await api('anomalies');
     const open = await closeForgotten(issues.open_sessions || []).catch(() => issues.open_sessions || []);
@@ -135,7 +152,7 @@ async function send(kid, type, onError = (error) => toast(errorText(error), { er
   if (data.busy.has(kid.id)) return false;
   const before = data.open.filter((record) => record.participant_id === kid.id);
   const guess = { id: `wait-${kid.id}`, participant_id: kid.id, day: today(), mass_session: session().id, punch_in: new Date().toISOString(), punch_out: null };
-  update({ busy: setBusy(kid.id, true), open: type === 'in' ? [...withoutOpen(kid.id), guess] : data.open });
+  update({ heldAt: Date.now(), busy: setBusy(kid.id, true), open: type === 'in' ? [...withoutOpen(kid.id), guess] : data.open });
   try {
     const { record } = await api('punch', { body: { participant_id: kid.id, type, mass_session: guess.mass_session } });
     const saved = record || guess;
@@ -163,17 +180,40 @@ async function markScanned(text) {
   if (!kid) return { ok: false, message: errorText({ code: 'qr_no_child' }) };
   const { key, record } = statusOf(kid);
   if (key === 'in' && record.mass_session === session().id) return { ok: true, person: kid, message: 'Sudah hadir' };
+  if (key === 'done') return { ok: true, person: kid, message: 'Sudah pulang' };
   let problem = null;
   const ok = await send(kid, 'in', (failure) => { problem = failure; });
   return { ok, person: kid, message: ok ? 'Hadir' : errorText(problem) };
+}
+
+/** Asks once before marking at an odd hour, then does what was tapped. */
+let afterAsk = null;
+function unlessFar(work) {
+  const mass = session();
+  const slot = slotKey(today(), mass.id);
+  if (data.farOk === slot || !isFarFrom(today(), mass)) { work(); return; }
+  afterAsk = () => { data = { ...data, farOk: slot }; closeSheet(); work(); };
+  openSheet('Jam Misa', `<h2>Untuk Misa jam ${clock(mass.time)}?</h2><p class="hint">Sekarang jam ${clockOf(new Date().toISOString())}</p>
+    <button type="button" class="big" data-do="far-yes">Ya, benar</button><button type="button" class="big quiet" data-do="close-sheet">Tidak</button>`);
+}
+
+const justCame = (kid) => Date.now() - Date.parse(statusOf(kid).record?.punch_in) < LIMITS.shortMinutes * 60000;
+/** Leaving within a minute counts as a wrong tap and would erase the child, so it waits. */
+async function goHome(id) {
+  const kid = kidById(id);
+  closeSheet();
+  if (justCame(kid)) { toast('Baru saja hadir. Tunggu 1 menit.', { error: true }); return; }
+  if (await send(kid, 'out')) toast(`${firstName(kid.display_name)} pulang`);
 }
 
 function tapTile(id) {
   const kid = kidById(id);
   const { key, record } = statusOf(kid);
   if (key === 'out') {
-    navigator.vibrate?.(20);
-    send(kid, 'in').then((ok) => ok && toast(`${shortName(kid)} hadir`, { undo: () => send(kid, 'out') }));
+    unlessFar(() => {
+      navigator.vibrate?.(20);
+      send(kid, 'in').then((ok) => ok && toast(`${shortName(kid)} hadir`, { undo: () => send(kid, 'out') }));
+    });
     return;
   }
   if (key === 'late-out') { fixSheet(kid, record); return; }
@@ -207,10 +247,13 @@ function askAllOut() {
 }
 async function allOut() {
   closeSheet();
-  const waiting = data.kids.filter((kid) => isOpen(statusOf(kid).record));
+  const here = data.kids.filter((kid) => isOpen(statusOf(kid).record));
+  const waiting = here.filter((kid) => !justCame(kid));
   let count = 0;
   for (const kid of waiting) if (await send(kid, 'out')) count += 1;
-  if (count) toast(`${count} anak pulang`);
+  const left = here.length - waiting.length;
+  if (left) toast(`${left} anak baru saja hadir. Tunggu 1 menit.`, { error: true });
+  else if (count) toast(`${count} anak pulang`);
 }
 
 // --- Jadwal ---
@@ -263,7 +306,7 @@ async function kidSheet(id) {
   draw('<p class="hint">Memuat</p>');
   const sheet = document.getElementById('sheet');
   try {
-    const rows = (await apiAll('history', { participant_id: id }, 3)).filter((r) => !isMistake(r));
+    const rows = (await apiAll('history', { participant_id: id })).filter((r) => !isMistake(r));
     if (!sheet.open || sheet.getAttribute('aria-label') !== kid.display_name) return;
     draw(`<p class="hint">Hadir ${rows.length} kali</p>`);
   } catch (error) {
@@ -296,7 +339,7 @@ async function registerWithFreeName(name) {
   const base = toUsername(firstName(name)).padEnd(3, '0');
   const choices = [base, toUsername(name), ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${base.slice(0, 30)}${n}`)];
   const password = easyPassword();
-  for (const username of new Set(choices)) {
+  for (const username of new Set(choices.filter((choice) => choice.length >= 3))) {
     try {
       // The reply also signs in as the new child: that token is dropped on purpose.
       const { user } = await api('register', { body: { username, password, display_name: name, role: 'participant' } });
@@ -352,10 +395,11 @@ export function coordinatorScreen(tab, meScreen) {
 
 export const coordinatorActions = {
   tile: ({ id }) => tapTile(id),
-  scan: () => { hideToast(); openScanner(`${clock(session().time)} ${session().site}`, markScanned); },
+  scan: () => { hideToast(); unlessFar(() => openScanner(`${clock(session().time)} ${session().site}`, markScanned)); },
   'show-all': () => update({ showAll: true }),
-  mass: ({ id }) => { update({ sessionId: id, showAll: false, query: '' }); return loadCoordinator(); },
-  out: ({ id }) => { closeSheet(); return send(kidById(id), 'out').then((ok) => ok && toast(`${firstName(kidById(id).display_name)} pulang`)); },
+  mass: ({ id }) => pickMass(id),
+  'far-yes': () => afterAsk?.(),
+  out: ({ id }) => goHome(id),
   erase: ({ id }) => erase(id),
   reset: ({ id }) => askReset(id),
   'reset-yes': ({ id }) => resetPassword(id),

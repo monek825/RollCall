@@ -26,7 +26,7 @@ export async function drawQr(user) {
 
 export async function loadChild() {
   const [records, rewards, next] = await Promise.allSettled([
-    apiAll('my_attendance'), api('my_service_rewards'), api('my_next_duty'),
+    apiAll('my_attendance', {}, 10), api('my_service_rewards'), api('my_next_duty'),
   ]);
   data = {
     ...data,

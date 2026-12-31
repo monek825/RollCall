@@ -12,5 +12,6 @@ The `functions/` folder is not in this repository, so none of this was checked a
 7. **`resolve_punch` must accept `punch_out` equal to `punch_in`.** "Salah, hapus" uses it to cancel a wrong tap. If the child already took a star for that row, the server should take it back; the sample does not.
 8. **Do not send every profile photo with `participants`.** With about 250 children at up to 120 KB each, that reply could reach 30 MB. Send small thumbnails or photo links.
 9. **QR check-in needs a signed code.** `js/qr.js` draws the child's id and the time, and the scanner refuses codes older than two minutes. That stops a forwarded screenshot, but not someone who builds their own code. The server should issue a short-lived signed code to the signed-in child and check it before `punch`. Until then the coordinator must look at the child.
+10. **One finished record per child per Mass.** `punch` should refuse a second sign-in for the same child, day and Mass once the first one counts. The app stops this on screen, but two phones could still do it, and each record is worth a star.
 
 Every other action, session id and field name is unchanged.

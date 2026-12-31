@@ -34,7 +34,7 @@ export async function api(action, { body, params = {} } = {}) {
 }
 
 /** Reads every page of a paged action. */
-export async function apiAll(action, params = {}, maxPages = 10) {
+export async function apiAll(action, params = {}, maxPages = 50) {
   let items = [];
   let offset = 0;
   for (let i = 0; i < maxPages && offset !== null; i += 1) {
