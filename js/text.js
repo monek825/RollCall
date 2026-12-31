@@ -19,6 +19,7 @@ const ERRORS = {
   qr_unknown: 'Ini bukan QR misdinar.',
   qr_old: 'QR lama. Minta anak buka lagi.',
   qr_no_child: 'Anak ini belum terdaftar.',
+  storage_full: 'Memori HP penuh. Belum tersimpan.',
   photo_invalid: 'Pilih foto lain.',
 };
 export const errorText = (error) => ERRORS[error?.code] || 'Gagal. Coba lagi.';

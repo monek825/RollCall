@@ -145,11 +145,11 @@ document.addEventListener('change', (event) => {
 
 // Fresh status when the phone is opened again, and once a minute while it is in use.
 const idle = () => state.user && !document.hidden && !document.querySelector('dialog[open]');
-document.addEventListener('visibilitychange', () => { if (!idle()) return; refresh(); if (state.tab === 'qr') drawQr(state.user); });
+document.addEventListener('visibilitychange', () => { if (!idle()) return; refresh(); if (state.tab === 'qr') drawQr(state.user).catch(() => {}); });
 setInterval(() => { if (idle()) refresh(); }, REFRESH_MS);
 
 // While a child holds up the QR: a new code, and a check whether they were just marked.
-setInterval(() => { if (idle() && state.tab === 'qr') { drawQr(state.user); refresh(); } }, QR_REFRESH_MS);
+setInterval(() => { if (idle() && state.tab === 'qr') { drawQr(state.user).catch(() => {}); loadChild().then(render).catch(() => { /* the slower refresh reports it */ }); } }, QR_REFRESH_MS);
 
 (async function start() {
   if (!hasToken()) { render(); return; }

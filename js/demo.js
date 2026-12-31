@@ -12,10 +12,9 @@ const id = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Mat
 const iso = (ms) => new Date(ms).toISOString();
 
 export function demoEnabled() {
-  const { hostname, search } = window.location;
+  const { hostname } = window.location;
   return ['localhost', '127.0.0.1', '::1'].includes(hostname)
-    || hostname.endsWith('.github.io') || hostname.endsWith('.vercel.app')
-    || new URLSearchParams(search).get('demo') === '1';
+    || hostname.endsWith('.github.io') || hostname.endsWith('.vercel.app');
 }
 
 function pastWeekends(count) {
@@ -55,16 +54,27 @@ function seed() {
   };
 }
 
+class DemoError extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
+
 let memory = null;
 function load() {
-  if (memory) return memory;
-  try { memory = JSON.parse(localStorage.getItem(KEY)); } catch { memory = null; }
-  memory = memory?.users ? memory : save(seed());
-  return memory;
+  // Read every time: another tab may have saved since.
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    if (saved?.users?.length) return saved;
+  } catch { /* blocked or damaged storage */ }
+  return memory || save(seed());
 }
 function save(data) {
-  memory = data;
-  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* sample still works in memory */ }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch (error) {
+    // Full storage must be said out loud; storage that is switched off falls back to memory.
+    if (error?.name === 'QuotaExceededError') throw new DemoError('storage_full');
+    memory = data;
+  }
   return data;
 }
 
@@ -74,12 +84,11 @@ function closeOverdue(db) {
   if (!db.attendance.some(overdue)) return { db, closed: 0 };
   const closed = db.attendance.filter(overdue).length;
   const attendance = db.attendance.map((r) => (overdue(r) ? { ...r, punch_out: iso(Date.parse(r.punch_in) + limit) } : r));
-  return { db: save({ ...db, attendance }), closed };
+  const next = { ...db, attendance };
+  try { save(next); } catch { /* full: closed again on the next read */ }
+  return { db: next, closed };
 }
 
-class DemoError extends Error {
-  constructor(code) { super(code); this.code = code; }
-}
 const need = (ok, code) => { if (!ok) throw new DemoError(code); };
 const publicUser = ({ password, ...user }) => user;
 

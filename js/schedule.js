@@ -36,12 +36,17 @@ export const findSession = (id) => ALL_SESSIONS.find((session) => session.id ===
 
 export const sessionStart = (day, session) => Date.parse(`${day}T${session.time}:00+07:00`);
 
-/** The Mass a coordinator most likely means now: the latest one that opens within the hour. */
-export function currentSession(day, now = Date.now()) {
-  const sessions = sessionsFor(day);
+/** The Mass a coordinator most likely means now: the latest one that opens within the hour, at their own church if known. */
+export function currentSession(day, now = Date.now(), site = '') {
+  const all = sessionsFor(day);
+  const near = all.filter((session) => session.site === site);
+  const sessions = near.length ? near : all;
   const open = sessions.filter((session) => sessionStart(day, session) - OPEN_BEFORE_MS <= now);
   return open[open.length - 1] || sessions[0];
 }
+
+/** More than two hours before or after the start: probably the wrong Mass or the wrong day. */
+export const isFarFrom = (day, session, now = Date.now()) => Math.abs(now - sessionStart(day, session)) > 2 * 60 * 60 * 1000;
 
 function seededRandom(seed) {
   let value = seed | 0;

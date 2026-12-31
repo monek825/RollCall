@@ -1,7 +1,7 @@
 // Run: node --test test/*.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { currentSession, dayKey, nextDuty, upcomingRota, slotKey, GROUPS } from '../js/schedule.js';
+import { currentSession, dayKey, isFarFrom, nextDuty, upcomingRota, slotKey, GROUPS } from '../js/schedule.js';
 import { isDone, isMistake, isOpen } from '../js/attendance.js';
 import { toUsername } from '../js/text.js';
 
@@ -53,4 +53,16 @@ test('a sign-in closed within a minute never counts', () => {
 test('names become usernames', () => {
   assert.equal(toUsername(' Kevin A '), 'kevin_a');
   assert.equal(toUsername('José'), 'jose');
+});
+
+test('a coordinator who picked a church stays at that church', () => {
+  const at0705 = Date.parse('2027-01-03T07:05:00+07:00');
+  assert.equal(currentSession('2027-01-03', at0705, 'Pegangsaan Dua').id, 'sun_0730_p2');
+  assert.equal(currentSession('2027-01-02', at0705, 'Pegangsaan Dua').id, 'sat_1700_yakobus');
+});
+
+test('an odd hour is noticed', () => {
+  const [mass] = [currentSession('2027-01-05')];
+  assert.ok(isFarFrom('2027-01-05', mass, Date.parse('2027-01-05T09:00:00+07:00')));
+  assert.ok(!isFarFrom('2027-01-05', mass, Date.parse('2027-01-05T18:00:00+07:00')));
 });

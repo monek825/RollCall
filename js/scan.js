@@ -82,8 +82,9 @@ export function openScanner(place, onCode) {
       const text = look();
       // The same phone held still is one scan, not many.
       if (text && text !== lastText) {
-        lastText = text;
         const { ok, person, message } = await onCode(text);
+        // A known child who could not be saved (no internet) may be tried again.
+        lastText = person && !ok ? '' : text;
         if (mine !== run) return;
         beep(ok);
         show(`${person ? avatar(person, 'xl') : `<span class="scan-mark">${icon(ok ? 'check' : 'close')}</span>`}<div>${person ? `<h1>${esc(person.display_name)}</h1>` : ''}<p>${esc(message)}</p></div>`, ok ? 'good' : 'bad');

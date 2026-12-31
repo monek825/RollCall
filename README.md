@@ -6,7 +6,7 @@
 python3 -m http.server 8831 --bind 127.0.0.1
 ```
 
-Open http://127.0.0.1:8831 . On this computer the app uses sample data saved in the browser. Child: `misdi`, coordinator: `admin`, password `123456` (also `siti` and `kakak`, password `contoh123`). These are sample logins only: never create them on the real server. The sample also runs on `*.github.io`, `*.vercel.app` and with `?demo=1`: there, every phone keeps its own data and nothing is shared. Everywhere else the app calls `/functions/v1/app`.
+Open http://127.0.0.1:8831 . On this computer the app uses sample data saved in the browser. Child: `misdi`, coordinator: `admin`, password `123456` (also `siti` and `kakak`, password `contoh123`). These are sample logins only: never create them on the real server. The sample also runs on `*.github.io` and `*.vercel.app`: there, every phone keeps its own data and nothing is shared. Everywhere else the app calls `/functions/v1/app`.
 
 QR check-in: the child opens the QR tab, the coordinator taps Scan QR under Absen. The camera needs HTTPS or localhost. `js/vendor/` holds jsQR 1.4.0 (Apache-2.0, reads) and qrcode-generator 2.0.4 (MIT, draws), both unchanged.
 
@@ -26,7 +26,7 @@ Local preview (browser-only demo; no data service required):
 npm run dev
 ```
 
-In the browser-only preview, the app uses sample attendance saved in that browser. Sign in with `supervisor` / `supervisor123`, or `budi` / `participant123`; new usernames can also be used to try the screens. The page marks preview mode so sample activity is not mistaken for parish records. Add `?demo=1` to a static preview URL to enable the same browser-only experience after building. Start `node dev/function-local.mjs 8000` only when you specifically want to exercise the local Function-backed fixture.
+In the browser-only preview, the app uses sample attendance saved in that browser. Sign in with `supervisor` / `supervisor123`, or `budi` / `participant123`; new usernames can also be used to try the screens. The page marks preview mode so sample activity is not mistaken for parish records. Start `node dev/function-local.mjs 8000` only when you specifically want to exercise the local Function-backed fixture.
 
 
 ## Weekly Mass schedule
