@@ -2,10 +2,11 @@
 import { dayKey, findSession, nextDuty, sessionsFor, slotKey, GROUPS } from './schedule.js';
 import { isMistake, isOpen, LIMITS } from './attendance.js';
 
-const KEY = 'rollcall.demo-v3';
+const KEY = 'rollcall.demo-v4';
 const SAMPLE_KIDS = [
   ['budi', 'Budi Santoso'], ['siti', 'Siti Lestari'], ['rina', 'Rina Putri'], ['adi', 'Adi Pratama'],
   ['maria', 'Maria Clara'], ['yosef', 'Yosef Nugraha'], ['agnes', 'Agnes Putri'], ['lukas', 'Lukas Wijaya'],
+  ['misdi', 'Misdi', '123456'],
 ];
 const id = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const iso = (ms) => new Date(ms).toISOString();
@@ -32,8 +33,9 @@ function seed() {
   const session = sessionsFor(today)[0].id;
   const users = [
     { id: 'demo-supervisor', username: 'kakak', display_name: 'Kak Maria', role: 'supervisor', password: 'contoh123' },
-    ...SAMPLE_KIDS.map(([username, name], i) => ({
-      id: `demo-${username}`, username, display_name: name, role: 'participant', password: 'contoh123', group_code: GROUPS[i],
+    { id: 'demo-admin', username: 'admin', display_name: 'Admin', role: 'supervisor', password: '123456' },
+    ...SAMPLE_KIDS.map(([username, name, password = 'contoh123'], i) => ({
+      id: `demo-${username}`, username, display_name: name, role: 'participant', password, group_code: GROUPS[i % GROUPS.length],
     })),
   ];
   const past = pastWeekends(5).map((day, i) => {

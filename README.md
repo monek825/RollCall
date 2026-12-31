@@ -6,7 +6,7 @@
 python3 -m http.server 8831 --bind 127.0.0.1
 ```
 
-Open http://127.0.0.1:8831 . On this computer the app uses sample data saved in the browser. Child: `siti`, coordinator: `kakak`, password `contoh123`. The sample also runs on `*.github.io`, `*.vercel.app` and with `?demo=1`: there, every phone keeps its own data and nothing is shared. Everywhere else the app calls `/functions/v1/app`.
+Open http://127.0.0.1:8831 . On this computer the app uses sample data saved in the browser. Child: `misdi`, coordinator: `admin`, password `123456` (also `siti` and `kakak`, password `contoh123`). These are sample logins only: never create them on the real server. The sample also runs on `*.github.io`, `*.vercel.app` and with `?demo=1`: there, every phone keeps its own data and nothing is shared. Everywhere else the app calls `/functions/v1/app`.
 
 Tests: `node --test test/*.mjs`
 
