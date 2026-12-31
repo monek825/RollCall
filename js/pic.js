@@ -65,8 +65,9 @@ function daySheet(index) {
   const event = team.history[index];
   const names = (ids) => `<ul class="duties">${ids.map((id) => `<li><b>${esc(team.members.find((kid) => kid.id === id).display_name)}</b></li>`).join('')}</ul>`;
   const away = event.expected.filter((id) => !event.here.includes(id));
+  const isNow = team.scan?.day === event.day && team.scan.time === event.time && team.scan.site === event.site;
   openSheet('Kehadiran', `<h2>${esc(dayText(event.day))}</h2><div class="came-list" tabindex="0" role="group" aria-label="Nama">
-    ${away.length ? `<h3>Tidak hadir, ${away.length}</h3>${names(away)}` : ''}${event.here.length ? `<h3>Hadir, ${event.here.length}</h3>${names(event.here)}` : ''}</div>`);
+    ${away.length ? `<h3>${isNow ? 'Belum' : 'Tidak'} hadir, ${away.length}</h3>${names(away)}` : ''}${event.here.length ? `<h3>Hadir, ${event.here.length}</h3>${names(event.here)}` : ''}</div>`);
 }
 
 async function thank(id) {
