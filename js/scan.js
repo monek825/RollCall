@@ -12,7 +12,7 @@ const CAMERA_WORDS = {
   NotReadableError: 'Kamera sedang dipakai aplikasi lain.',
 };
 
-/** onCode(text) answers { ok, person, message }. noCamera says what to do instead. */
+/** onCode(text) answers { ok, person, message, again }; again means the same code may be tried once more, as after no internet. noCamera says what to do instead. */
 export function openScanner(place, onCode, noCamera = 'Tekan nama anak saja.') {
   const dialog = document.createElement('dialog');
   dialog.className = 'scanner';
@@ -82,9 +82,8 @@ export function openScanner(place, onCode, noCamera = 'Tekan nama anak saja.') {
       const text = look();
       // The same phone held still is one scan, not many.
       if (text && text !== lastText) {
-        const { ok, person, message } = await onCode(text);
-        // A known child who could not be saved (no internet) may be tried again.
-        lastText = person && !ok ? '' : text;
+        const { ok, person, message, again } = await onCode(text);
+        lastText = again ? '' : text;
         if (mine !== run) return;
         beep(ok);
         show(`${person ? avatar(person, 'xl') : `<span class="scan-mark">${icon(ok ? 'check' : 'close')}</span>`}<div>${person ? `<h1>${esc(person.display_name)}</h1>` : ''}<p>${esc(message)}</p></div>`, ok ? 'good' : 'bad');

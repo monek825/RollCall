@@ -4,9 +4,14 @@ import { icon } from './art.js';
 
 export function avatar(person, extra = '') {
   const photo = person.profile_photo;
-  if (/^data:image\/(png|jpeg|webp);base64,/.test(photo || '')) return `<span class="avatar ${extra}"><img src="${esc(photo)}" alt=""></span>`;
+  if (/^(data:image\/(png|jpeg|webp);base64,|\/functions\/v1\/app\?action=photo&)/.test(photo || '')) return `<span class="avatar ${extra}"><img src="${esc(photo)}" alt=""></span>`;
   return `<span class="avatar ${extra}" aria-hidden="true">${esc(initials(person.display_name))}</span>`;
 }
+
+const rowParts = (person, { note = '', state = '', tick } = {}) => `${avatar(person)}<span class="who"><b>${esc(person.display_name)}</b>${note ? `<small>${esc(note)}</small>` : ''}</span>${state ? `<small>${esc(state)}</small>` : ''}${tick === undefined ? '' : `<i class="tick">${tick ? icon('check') : ''}</i>`}`;
+/** One person in a list: face, whole name, a note under it, and at the right what happened. tick: true, false (still empty) or none at all. */
+export const personRow = (person, attrs, { kind = '', ...parts } = {}) => `<button type="button" class="tile ${kind}" data-id="${esc(person.id)}" data-name="${esc(person.display_name.toLowerCase())}" ${attrs}>${rowParts(person, parts)}</button>`;
+export const plainRow = (person, parts) => `<li class="tile">${rowParts(person, parts)}</li>`;
 
 /** Page top of coordinators and PICs. The photo is the church named in the text. */
 export const head = (title, text, action = '', below = '') => `<header class="top deep"><img class="church" src="./img/${/Pegangsaan/.test(text) ? 'pegangsaan' : 'altar'}.webp" alt="">

@@ -5,7 +5,8 @@ import { icon } from './art.js';
 import { avatar, closeSheet, hideToast, openSheet, showTabs, toast } from './ui.js';
 import { childScreen, claimStars, drawQr, loadChild, myTitle, resetChild, tabsFor, thanksSeen } from './child.js';
 import { picActions } from './pic.js';
-import { createAccount } from './people.js';
+import { createAccount, loginActions, loginForms } from './logins.js';
+import { listen, stopListening } from './live.js';
 import { GROUPS } from './schedule.js';
 import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorInputs, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup, saveLevel, addGroupOfficers } from './coordinator.js';
 import { readPhoto } from './photo.js';
@@ -13,14 +14,24 @@ import { readPhoto } from './photo.js';
 const REFRESH_MS = 60000;
 const QR_REFRESH_MS = 15000;
 const MIN_PASSWORD = 8;
+const CHANGE_WAIT_MS = 1500;
 const app = document.getElementById('app');
-let state = { user: null, tab: 'home', name: '', error: '', sending: false, joining: false };
+// The links pengurus share: #daftar=code makes a child's account, #mulai=code the very first pengurus.
+const invite = new URLSearchParams(location.hash.slice(1));
+let state = { user: null, tab: 'home', name: '', error: '', sending: false, joining: invite.has('daftar') };
 
 const isCoordinator = () => state.user?.role === 'supervisor';
 
 // --- screens ---
 
+const canJoin = () => demoEnabled() || invite.has('daftar');
+const startScreen = () => `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt=""></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
+    <div id="gate"><form data-form="start" novalidate><h1>Akun pengurus pertama</h1>
+    <label>Nama masuk<input name="name" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+    ${passwordField('Buat sandi, minimal 10 huruf', 'new-password')}<button class="big">Buat akun</button></form></div></main>`;
+
 function loginScreen() {
+  if (invite.has('mulai')) return startScreen();
   const demo = demoEnabled() ? '<div class="demo"><button type="button" class="plain" data-do="demo" data-id="siti">Contoh Siti</button><button type="button" class="plain" data-do="demo" data-id="pic">Contoh PIC</button><button type="button" class="plain" data-do="demo" data-id="pengurus">Contoh Pengurus</button></div>' : '';
   return `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt="" fetchpriority="high"></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
     <div class="switch" role="group" aria-label="Masuk atau buat akun">${[['', 'Masuk'], ['join', 'Buat akun']].map(([key, label]) => (
@@ -31,11 +42,11 @@ function loginScreen() {
 const gateError = () => (state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : '');
 const passwordField = (label, autocomplete) => `<label>${label}<span class="secret"><input name="password" type="password" autocomplete="${autocomplete}"><button type="button" data-do="peek" aria-label="Lihat sandi">${icon('eye')}</button></span></label>`;
 const gateForm = () => (state.joining ? joinForm() : loginForm());
-const joinForm = () => `<form data-form="join" novalidate>${gateError()}
+const joinForm = () => (!canJoin() ? `<p class="hint">${errorText({ code: 'join_code_wrong' })}</p>` : `<form data-form="join" novalidate>${gateError()}
     <label>Nama lengkap<input name="name" maxlength="64" autocomplete="name" autocapitalize="words" spellcheck="false" value="${esc(state.name)}"></label>
     <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label>
     ${passwordField(`Buat sandi, minimal ${MIN_PASSWORD} huruf`, 'new-password')}
-    <button class="big">Buat akun</button></form>`;
+    <button class="big">Buat akun</button></form>`);
 const loginForm = () => `<form data-form="login" novalidate>${gateError()}
     <label>Nama<input name="name" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(state.name)}"></label>
     ${passwordField('Sandi', 'current-password')}
@@ -54,7 +65,7 @@ const meText = (user) => [isCoordinator() ? '' : myTitle(), user.group_code && `
 function meScreen() {
   const { user } = state;
   return `<div class="deep banner"></div><label class="photo">${avatar(user, 'xxl')}<span class="round">${icon('camera')}</span><input type="file" accept="image/png,image/jpeg,image/webp" data-input="photo" aria-label="Ganti foto"></label>
-    <div class="say"><h1>${esc(user.display_name)}</h1>${meText(user) ? `<p>${meText(user)}</p>` : ''}<button type="button" class="big quiet" data-do="logout">Keluar</button></div>
+    <div class="say"><h1>${esc(user.display_name)}</h1>${meText(user) ? `<p>${meText(user)}</p>` : ''}<button type="button" class="big quiet" data-do="password">Ganti sandi</button><button type="button" class="big quiet" data-do="logout">Keluar</button></div>
     <img class="parish" src="./img/logo-paroki.webp" width="466" height="406" alt="Paroki Kelapa Gading">`;
 }
 
@@ -84,7 +95,14 @@ function render() {
 }
 connect(render);
 
-const load = () => (isCoordinator() ? loadCoordinator() : loadChild(state.user).finally(render));
+/** A child may have become PIC or changed kelompok meanwhile. */
+async function loadOwn() {
+  const { user } = await api('me');
+  if (state.user?.id !== user.id) return;
+  state = { ...state, user, tab: state.tab === 'team' && user.role !== 'pic' ? 'home' : state.tab };
+  await loadChild(user).finally(render);
+}
+const load = () => (isCoordinator() ? loadCoordinator() : loadOwn().finally(render));
 const refresh = () => load().catch((error) => {
   if (error.code === 'login_required') signOut();
   toast(errorText(error), { error: true });
@@ -95,12 +113,38 @@ const refresh = () => load().catch((error) => {
 function enter(user) {
   state = { ...state, user, tab: user.role === 'supervisor' ? 'roll' : 'home', name: '', error: '', sending: false };
   if (isCoordinator()) render();
+  listen(onChange);
   return refresh();
 }
 
+/** Something changed on another phone. Many changes in a row become one refresh, and an open sheet or camera is left alone. */
+let changeTimer = 0;
+let isStale = false;
+function onChange() {
+  isStale = true;
+  if (!changeTimer) changeTimer = setTimeout(catchUp, CHANGE_WAIT_MS * (0.5 + Math.random()));
+}
+function catchUp() {
+  changeTimer = 0;
+  if (!isStale || !idle()) return;
+  isStale = false;
+  refresh();
+}
+document.addEventListener('close', () => { if (isStale) onChange(); }, true);
+
+/** The server ends the sign-in. Without internet it cannot, so the phone says so and stays signed in: nobody walks away from an open account. */
+async function leave() {
+  try {
+    await api('logout', { body: {} });
+  } catch (error) {
+    if (error.code !== 'login_required') { toast(errorText(error), { error: true }); return; }
+  }
+  signOut();
+}
+
 function signOut() {
-  if (hasToken()) api('logout', { body: {} }).catch(() => { /* leaving this phone is enough */ });
   setToken(null);
+  stopListening();
   resetChild();
   resetCoordinator();
   closeSheet();
@@ -126,6 +170,26 @@ async function login(name, password) {
   }
 }
 
+function forgetInvite() {
+  ['daftar', 'mulai'].forEach((key) => invite.delete(key));
+  history.replaceState(null, '', location.pathname);
+}
+/** The person who put the server online makes the first pengurus. The link works once. */
+async function startParish(form) {
+  const username = toUsername(form.elements.name.value);
+  const password = form.elements.password.value;
+  if (username.length < 3) { showProblem(form, 'name', errorText({ code: 'invalid_username' })); return; }
+  try {
+    const { token, user } = await api('setup', { body: { code: invite.get('mulai'), username, password } });
+    setToken(token);
+    forgetInvite();
+    await enter(user);
+  } catch (error) {
+    if (error.code === 'setup_done') { forgetInvite(); render(); }
+    showProblem(app.querySelector('#gate form'), 'password', errorText(error));
+  }
+}
+
 /** The message stands under the field that needs fixing, never on top of it. */
 function showProblem(form, field, message) {
   form.querySelector('.error')?.remove();
@@ -144,23 +208,25 @@ async function join(form) {
   const button = form.querySelector('.big');
   button.disabled = true;
   try {
-    const { token, user } = await createAccount({ name, group, password });
+    const { token, user } = await createAccount({ name, group, password, code: invite.get('daftar') || '' });
     setToken(token);
+    forgetInvite();
     await enter(user);
     openSheet('Akun jadi', `<h2>Akunmu jadi!</h2><dl class="login-card"><div><dt>Nama masuk</dt><dd>${esc(user.username)}</dd></div></dl>
       <p class="hint">Ingat nama ini dan sandimu</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
   } catch (error) {
     button.disabled = false;
-    if (error.code === 'name_not_unique') showProblem(form, 'name', errorText(error));
+    const field = { name_not_unique: 'name', easy_password: 'password' }[error.code];
+    if (field) showProblem(form, field, errorText(error));
     else toast(errorText(error), { error: true });
   }
 }
 
 async function savePhoto(file) {
   try {
-    const { id, display_name, username } = state.user;
+    const { id } = state.user;
     const profile_photo = await readPhoto(file);
-    const reply = await api('update_profile', { body: { display_name, username, profile_photo } });
+    const reply = await api('update_profile', { body: { profile_photo } });
     if (state.user?.id !== id) return;
     state = { ...state, user: { ...state.user, ...reply.user } };
     render();
@@ -173,7 +239,8 @@ async function savePhoto(file) {
 
 const actions = {
   ...coordinatorActions,
-  tab: ({ id }) => { hideToast(); resetFilters(); state = { ...state, tab: id }; render(); window.scrollTo(0, 0); return id === 'qr' ? drawQr(state.user) : null; },
+  ...loginActions,
+  tab: ({ id }) => { hideToast(); resetFilters(); state = { ...state, tab: id }; render(); window.scrollTo(0, 0); return id === 'qr' ? drawQr() : null; },
   refresh,
   claim: () => claimStars(state.user, render),
   'thanks-seen': () => thanksSeen(render),
@@ -191,7 +258,7 @@ const actions = {
     button.setAttribute('aria-label', hidden ? 'Tutup sandi' : 'Lihat sandi');
   },
   logout: () => openSheet('Keluar', '<h2>Mau keluar?</h2><button type="button" class="big red" data-do="logout-yes">Ya, keluar</button><button type="button" class="big quiet" data-do="close-sheet">Tidak</button>'),
-  'logout-yes': signOut,
+  'logout-yes': leave,
 };
 const run = (work) => Promise.resolve(work).catch((error) => toast(errorText(error), { error: true }));
 
@@ -204,6 +271,8 @@ document.addEventListener('submit', (event) => {
   const form = event.target;
   if (form.dataset.form === 'login') run(login(form.elements.name.value.trim(), form.elements.password.value));
   else if (form.dataset.form === 'join') run(join(form));
+  else if (form.dataset.form === 'start') run(startParish(form));
+  else if (loginForms[form.dataset.form]) run(loginForms[form.dataset.form](form));
   else run(coordinatorForms[form.dataset.form]?.(form));
 });
 document.addEventListener('input', (event) => { if (event.target.dataset.input === 'search') filterNames(event.target.value); });
@@ -220,20 +289,28 @@ document.addEventListener('change', (event) => {
 
 // Fresh status when the phone is opened again, and once a minute while it is in use.
 const idle = () => state.user && !document.hidden && !document.querySelector('dialog[open]');
-document.addEventListener('visibilitychange', () => { if (!idle()) return; refresh(); if (state.tab === 'qr') drawQr(state.user).catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (!idle()) return; refresh(); listen(onChange); if (state.tab === 'qr') drawQr().catch(() => {}); });
 setInterval(() => { if (idle()) refresh(); }, REFRESH_MS);
 
 // While a child holds up the QR: a new code, and a check whether they were just marked.
-setInterval(() => { if (idle() && state.tab === 'qr') { drawQr(state.user).catch(() => {}); loadChild(state.user).then(render).catch(() => { /* the slower refresh reports it */ }); } }, QR_REFRESH_MS);
+setInterval(() => { if (idle() && state.tab === 'qr') { drawQr().catch(() => {}); loadChild(state.user).then(render).catch(() => { /* the slower refresh reports it */ }); } }, QR_REFRESH_MS);
+
+// A shared link opened while the app is already there.
+window.addEventListener('hashchange', () => { if (/^#(daftar|mulai)=/.test(location.hash)) location.reload(); });
 
 (async function start() {
-  if (!hasToken()) { render(); return; }
+  // A phone forgets this mark sooner than the cookie, so the server is asked either way.
+  const wasSignedIn = hasToken();
+  if (!wasSignedIn) render();
+  if (!wasSignedIn && demoEnabled()) return;
   try {
     const { user } = await api('me');
+    if (!wasSignedIn) setToken();
     await enter(user);
   } catch (error) {
     if (error.code !== 'network_error') setToken(null);
+    if (!wasSignedIn) return;
     state = { ...state, error: error.code === 'network_error' ? errorText(error) : '' };
     render();
   }
-})();
+}());

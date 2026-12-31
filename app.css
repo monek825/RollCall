@@ -190,26 +190,27 @@ select { font: inherit; font-weight: 700; color: inherit; width: 100%; height: 5
 .masses { display: flex; gap: 6px; }
 .mass { flex: 1 1 0; min-width: 0; min-height: 48px; font-size: 1rem; border-radius: 24px; font-weight: 700; color: #fff; background: rgb(11 58 120 / .8); transition: background-color .2s; }
 .mass[aria-pressed=true] { background: #fff; color: var(--deep); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
-.tile { min-height: 124px; padding: 16px 4px 12px; border-radius: 18px; background: var(--quiet); font-weight: 700; display: grid; justify-items: center; align-content: start; gap: 8px; line-height: 1.2; overflow-wrap: anywhere; transition: transform .15s var(--out), background-color .2s, color .2s; }
-.tile:active { transform: scale(.95); }
-.tile.in { background: var(--blue); color: #fff; }
-.tile.done, .tile.late-out { color: var(--grey); }
-.tile b { max-width: 100%; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-.tile small { font-size: 1rem; font-weight: 500; margin-top: -6px; }
-@media (hover: hover) { button.tile:not(.in):hover, .slot:hover { background: var(--tint); } }
-.face-wrap { position: relative; }
+/* Names stand under each other like a log: one line, one child. */
+.people { display: grid; gap: 6px; }
+.tile { width: 100%; min-height: 64px; padding: 8px 14px 8px 10px; border-radius: 16px; background: var(--quiet); display: flex; align-items: center; gap: 14px; text-align: left; line-height: 1.25; transition: background-color .2s; }
+.tile:active { background: var(--edge); }
+.tile.in { background: var(--tint); }
+.who { flex: 1; min-width: 0; display: grid; }
+.who b { overflow-wrap: anywhere; }
+.tile small { font-size: 1rem; font-weight: 500; color: var(--grey); }
+.tile > small { flex: none; font-variant-numeric: tabular-nums; }
+.tile.in > small { font-weight: 700; color: var(--press); }
+.tick { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: #fff; box-shadow: inset 0 0 0 2px #7f8a9a; color: #fff; }
+.tick:has(.icon) { background: var(--grey); box-shadow: none; }
+.tile.in .tick { background: var(--blue); }
+.tick .icon { width: 18px; height: 18px; }
+@media (hover: hover) { button.tile:hover, .slot:hover { background: var(--tint); } }
 .avatar { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; font-size: 1.125rem; font-weight: 700; background: #cfe2fa; color: var(--deep); overflow: hidden; flex: none; }
-.tile.in .avatar { background: #fff; }
-.tile.done .avatar, .tile.late-out .avatar { background: #fff; color: var(--grey); }
+.tile .avatar { width: 46px; height: 46px; font-size: 1rem; }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
 .avatar.xl { width: 88px; height: 88px; font-size: 1.75rem; background: var(--tint); }
 .avatar.xxl { width: 160px; height: 160px; font-size: 3.25rem; background: var(--tint); }
-.badge { position: absolute; right: -8px; bottom: -4px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #fff; color: var(--blue); box-shadow: 0 0 0 3px var(--blue); font-weight: 800; }
-[aria-busy] .badge { animation: pop .35s var(--spring); }
-[aria-busy] .face-wrap { animation: hop .4s var(--out); }
-.done .badge, .late-out .badge { background: var(--grey); color: #fff; box-shadow: 0 0 0 3px var(--quiet); }
-.badge .icon { width: 17px; height: 17px; }
+[aria-busy] .tick { animation: pop .35s var(--spring); }
 .big.red, .deep .big.red { background: #b3261e; }
 .plain.red { color: #b3261e; }
 .big.heart { display: flex; align-items: center; justify-content: center; gap: 10px; }

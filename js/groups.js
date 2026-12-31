@@ -4,7 +4,7 @@ import { dayKey, GROUPS } from './schedule.js';
 import { groupOn, makeGroups, quartersFrom } from './maker.js';
 import { sameName } from './people.js';
 import { errorText, esc, firstName, quarterName, shortName } from './text.js';
-import { avatar, closeSheet, head, openSheet, toast } from './ui.js';
+import { avatar, closeSheet, head, openSheet, personRow, toast } from './ui.js';
 import { icon } from './art.js';
 import { change, data, letterBadge, partChips, pickRow, reload, twoButtons } from './book.js';
 import { bar, byLevel, pickTile } from './special.js';
@@ -46,8 +46,7 @@ export function groupsPage() {
 const familyOf = (kid) => (kid.family ? data().kids.filter((other) => other.family === kid.family) : [kid]);
 function onePage(letter) {
   const members = shownGroups()[letter === '-' ? '' : letter];
-  const tile = (kid) => `<button type="button" class="tile" data-do="${isEditable() ? 'move' : 'kid'}" data-id="${esc(kid.id)}" data-key="member-${esc(kid.id)}" aria-label="${esc(kid.display_name)}${isPic(kid) ? ', PIC' : ''}">
-    <span class="face-wrap">${avatar(kid)}</span><b>${esc(shortName(kid, data().kids))}</b>${isPic(kid) ? '<small>PIC</small>' : familyOf(kid).length > 1 ? '<small>Kakak adik</small>' : ''}</button>`;
+  const tile = (kid) => personRow(kid, `data-do="${isEditable() ? 'move' : 'kid'}" data-key="member-${esc(kid.id)}"`, { note: isPic(kid) ? 'PIC' : familyOf(kid).length > 1 ? 'Kakak adik' : '' });
   return `${head(letter === '-' ? 'Belum ada kelompok' : `Kelompok ${letter}`, 'Tekan namanya untuk pindah')}<div class="pad">${byLevel(members, tile)}</div>${bar(`${members.length} anak`, 'group', 'Kembali')}`;
 }
 
@@ -165,7 +164,7 @@ export function siblingPage(searchBox, notFound) {
   const kid = kidById(data().sibling);
   const picked = new Set(familyOf(kid).filter((other) => other !== kid).map((other) => other.id));
   const order = data().siblingOrder.map(kidById).filter(Boolean);
-  return `${head(`Kakak adik ${esc(firstName(kid.display_name))}`, 'Tekan namanya')}<div class="pad">${searchBox}<div class="grid">${order.map(pickTile('sibling', order, picked)).join('')}</div>${notFound}</div>${bar(`${picked.size} anak`, 'siblings-done', 'Selesai')}`;
+  return `${head(`Kakak adik ${esc(firstName(kid.display_name))}`, 'Tekan namanya')}<div class="pad">${searchBox}<div class="people">${order.map(pickTile('sibling', picked)).join('')}</div>${notFound}</div>${bar(`${picked.size} anak`, 'siblings-done', 'Selesai')}`;
 }
 function openSiblings(id) {
   const family = familyOf(kidById(id));

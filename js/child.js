@@ -6,7 +6,7 @@ import { isDone, isOpen, nextGoal, titleOf } from './attendance.js';
 import { clock, errorText, esc, firstName, shortDate, weekdayName } from './text.js';
 import { confetti, icon } from './art.js';
 import { toast } from './ui.js';
-import { qrPicture, qrText } from './qr.js';
+import { qrPicture } from './qr.js';
 import { loadPic, PIC_TAB, picScreen, resetPic } from './pic.js';
 
 const CHILD_TABS = [['home', 'home', 'Tugas'], ['qr', 'qr', 'QR'], ['stars', 'star', 'Bintang'], ['me', 'person', 'Saya']];
@@ -16,12 +16,17 @@ const churchPhoto = (site) => `<img class="church" src="./img/${/Pegangsaan/.tes
 
 const empty = { records: [], claimed: new Set(), points: 0, groupPoints: 0, thanks: [], duty: null, practice: '', claiming: false, failed: false };
 let data = empty;
-export const resetChild = () => { data = empty; qr = ''; resetPic(); };
+export const resetChild = () => { data = empty; qr = ''; drawnAt = 0; resetPic(); };
 
-// Redrawn while it is on screen, because the scanner refuses an old code.
+// Redrawn while it is on screen, because the scanner refuses an old code. The server makes the code, so nobody can make their own.
+const QR_REDRAW_MS = 40000;
 let qr = '';
-export async function drawQr(user) {
-  qr = await qrPicture(qrText(user.id));
+let drawnAt = 0;
+export async function drawQr() {
+  if (qr && Date.now() - drawnAt < QR_REDRAW_MS) return;
+  const { code } = await api('my_code');
+  qr = await qrPicture(code);
+  drawnAt = Date.now();
   const image = document.querySelector('.qr');
   if (image) image.src = qr;
 }
@@ -55,7 +60,7 @@ const here = (name) => page(`<span class="mark">${icon('check')}</span>`, `Kamu 
 
 function myQr(name) {
   if (data.records.some(isOpen)) return here(name);
-  return page(`<span class="qr-card"><img class="qr" src="${qr}" width="300" height="300" alt="QR kamu"></span>`, 'Tunjukkan ke pengurus atau PIC');
+  return page(`<span class="qr-card"><img class="qr"${qr ? ` src="${qr}"` : ''} width="300" height="300" alt="QR kamu"></span>`, 'Tunjukkan ke pengurus atau PIC');
 }
 
 function home(name, user) {

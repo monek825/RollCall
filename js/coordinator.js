@@ -7,20 +7,19 @@ import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName } from './text.js';
 import { byLevel, feastOf, levelPage, massChips, officersPage, specialList } from './special.js';
 import { connectPlan, editTimes, forgetPlan, planActions, planForms } from './plan.js';
-import { createAccount, LEVELS, parseList } from './people.js';
+import { LEVELS, parseList } from './people.js';
+import { createAccount, easyPassword, loginCard } from './logins.js';
 import { groupOn } from './maker.js';
 import { connectBook, EMPTY_BOOK } from './book.js';
 import { ROTA_STEP, rotaActions, rotaPage } from './rota.js';
 import { guardActions, guardForms, guardInputs, guardPage } from './guard.js';
 import { groupActions, groupInputs, groupsPage, siblingNames, siblingPage } from './groups.js';
 import { icon } from './art.js';
-import { readQr } from './qr.js';
 import { openScanner } from './scan.js';
-import { avatar, closeSheet, head, hideToast, openSheet, toast } from './ui.js';
+import { avatar, closeSheet, head, hideToast, openSheet, personRow, plainRow, toast } from './ui.js';
 
 export const COORDINATOR_TABS = [['roll', 'check', 'Absen'], ['rota', 'calendar', 'Jadwal'], ['stats', 'star', 'Aktif'], ['kids', 'people', 'Anak'], ['me', 'person', 'Saya']];
 const STATS_STEP = 20;
-const PASSWORD_WORDS = ['kucing', 'kelinci', 'mangga', 'pisang', 'bintang', 'pelangi', 'gajah', 'jerapah', 'semangka', 'kereta', 'lumba', 'matahari'];
 
 const SITE_KEY = 'rollcall.site';
 const HOLD_MS = 2 * 60 * 60 * 1000;
@@ -107,19 +106,16 @@ const STATUS_WORD = { in: 'Hadir', done: 'Sudah pulang', out: 'Belum hadir', 'la
 
 const shortName = (kid) => shortNameIn(kid, data.kids);
 
-const face = (kid, attrs, badge = '', note = '') => `<button type="button" ${attrs} data-id="${esc(kid.id)}" data-name="${esc(kid.display_name.toLowerCase())}">
-  <span class="face-wrap">${avatar(kid)}${badge}</span><b>${esc(shortName(kid))}</b>${note}</button>`;
+const levelName = (kid) => (kid.level ? LEVELS.find(([key]) => key === kid.level)[1] : '');
 
-const levelNote = (kid) => (kid.level ? `<small>${LEVELS.find(([key]) => key === kid.level)[1]}</small>` : '');
-
-/** A child outside today's group is in the page but hidden, so the search finds a substitute at once. */
+/** Like a line in a log: who, and since when. A child outside today's group is in the page but hidden, so the search finds a substitute at once. */
 function tile(kid, isOther = false) {
-  const { key } = statusOf(kid);
-  const badge = key === 'out' ? '' : `<span class="badge">${key === 'late-out' ? '!' : icon('check')}</span>`;
-  return face(kid, `class="tile ${key}" data-do="tile" data-key="tile-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${STATUS_WORD[key]}"${isOther ? ' data-other hidden' : ''}${data.busy.has(kid.id) ? ' aria-busy="true"' : ''}`, badge, key === 'done' ? '<small>Pulang</small>' : levelNote(kid));
+  const { key, record } = statusOf(kid);
+  return personRow(kid, `data-do="tile" data-key="tile-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${STATUS_WORD[key]}"${isOther ? ' data-other hidden' : ''}${data.busy.has(kid.id) ? ' aria-busy="true"' : ''}`,
+    { kind: key, note: { done: 'Pulang', 'late-out': STATUS_WORD[key] }[key] || levelName(kid), state: clockOf(key === 'done' ? record.punch_out : record?.punch_in), tick: key !== 'out' });
 }
 
-const grid = (kids, others = []) => `<div class="grid">${kids.map((kid) => tile(kid)).join('')}${others.map((kid) => tile(kid, true)).join('')}</div>`;
+const grid = (kids, others = []) => `<div class="people">${kids.map((kid) => tile(kid)).join('')}${others.map((kid) => tile(kid, true)).join('')}</div>`;
 const searchBox = () => `<label class="find">${icon('search')}<input class="search" type="search" data-input="search" data-key="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Cari nama" aria-label="Cari nama" value="${esc(data.query)}"></label>`;
 const NOT_FOUND = '<p class="hint not-found" role="status" hidden>Tidak ketemu</p>';
 
@@ -131,11 +127,10 @@ function pastDay() {
   if (!data.dayRecords) return `${top}${loading()}`;
   const rows = data.dayRecords.filter((record) => !isMistake(record));
   const groups = sessionsFor(data.viewDay).map((mass) => {
-    const ids = new Set(rows.filter((record) => record.mass_session === mass.id).map((record) => record.participant_id));
-    return ids.size ? `<h2>${massText(mass)}</h2><ul class="grid">${[...ids].map((id) => {
-      const kid = kidById(id) || { id, display_name: 'Misdinar' };
-      return `<li class="tile plain-tile">${avatar(kid)}<b>${esc(shortName(kid))}</b></li>`;
-    }).join('')}</ul>` : '';
+    const first = new Map(rows.filter((record) => record.mass_session === mass.id).sort((a, b) => b.punch_in.localeCompare(a.punch_in)).map((record) => [record.participant_id, record]));
+    const here = [...first.values()].sort((a, b) => a.punch_in.localeCompare(b.punch_in));
+    return here.length ? `<h2>${massText(mass)}</h2><ul class="people">${here.map((record) => (
+      plainRow(kidById(record.participant_id) || { id: record.participant_id, display_name: 'Misdinar' }, { state: clockOf(record.punch_in) }))).join('')}</ul>` : '';
   }).join('');
   return `${top}<div class="pad">${groups || '<p class="hint">Tidak ada yang hadir</p>'}<button type="button" class="big" data-do="today">Kembali</button></div>`;
 }
@@ -200,8 +195,10 @@ async function send(kid, type, onError = (error) => toast(errorText(error), { er
 
 /** Marks the child in a scanned QR. It only ever marks as here, so scanning twice is harmless. */
 async function markScanned(text) {
-  const { id, error } = readQr(text);
-  if (error) return { ok: false, message: errorText({ code: error }) };
+  let id = '';
+  try { ({ participant_id: id } = await api('read_code', { body: { code: text } })); } catch (error) {
+    return { ok: false, again: error.code === 'network_error', message: errorText(error) };
+  }
   // Added on another phone a moment ago: look once more before giving up.
   if (!kidById(id)) await loadCoordinator().catch(() => {});
   const kid = kidById(id);
@@ -211,7 +208,7 @@ async function markScanned(text) {
   if (key === 'done') return { ok: true, person: kid, message: 'Sudah pulang' };
   let problem = null;
   const ok = await send(kid, 'in', (failure) => { problem = failure; });
-  return { ok, person: kid, message: ok ? 'Hadir' : errorText(problem) };
+  return { ok, person: kid, again: !ok, message: ok ? 'Hadir' : errorText(problem) };
 }
 
 /** Asks once before marking at an odd hour, then does what was tapped. */
@@ -363,7 +360,7 @@ function kids() {
   return `${head('Anak', '', `<button type="button" class="round add" data-do="new-kid" aria-label="Tambah anak">${icon('plus')}</button>`)}
     <div class="pad">${groupSelect('group', data.group, 'Semua')}${searchBox()}
     ${data.kids.length ? '<button type="button" class="big quiet" data-do="levels" data-id="senior" data-key="levels">Atur senior dan PMB</button>' : ''}
-    ${byLevel(shown, (kid) => face(kid, `class="tile" data-do="kid" data-key="kid-${esc(kid.id)}" aria-label="${esc(kid.display_name)}${kid.role === 'pic' ? ', PIC' : ''}"`, '', kid.role === 'pic' ? '<small>PIC</small>' : ''))}
+    ${byLevel(shown, (kid) => personRow(kid, `data-do="kid" data-key="kid-${esc(kid.id)}"`, { note: [kid.group_code && `Kelompok ${kid.group_code}`, kid.role === 'pic' && 'PIC'].filter(Boolean).join(', ') }))}
     ${shown.length ? NOT_FOUND : '<p class="hint">Belum ada anak</p>'}</div>`;
 }
 
@@ -439,7 +436,7 @@ async function removeKid(id) {
 const newKidSheet = () => openSheet('Anak baru', `<h2>Anak baru</h2><form data-form="new-kid" novalidate>
   <label>Nama<input name="name" maxlength="64" autocomplete="off" autofocus></label>
   <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label><button class="big">Tambah</button></form>
-  <button type="button" class="plain" data-do="paste-kids">Tempel daftar</button>`);
+  <button type="button" class="plain" data-do="join-link">Link daftar</button><button type="button" class="plain" data-do="paste-kids">Tempel daftar</button>`);
 
 const pasteSheet = () => openSheet('Tempel daftar', `<h2>Tempel daftar</h2><form data-form="paste-kids" novalidate>
   <label>Kelompok, lalu satu nama per baris<textarea name="list" rows="8" autocomplete="off" spellcheck="false" placeholder="Kelompok A&#10;Budi Santoso&#10;Siti Lestari"></textarea></label><button class="big">Tambah</button></form>`);
@@ -452,15 +449,6 @@ async function pasteKids(form) {
   toast([`${added} anak baru`, moved && `${moved} pindah kelompok`, families && `${families} kakak adik`, list.staff.length && `${list.staff.length} pengurus`].filter(Boolean).join(', '));
   if (unknown.length) openSheet('Tidak ketemu', `<h2>Nama ini tidak ketemu</h2><ul class="duties">${unknown.map((name) => `<li><b>${esc(name)}</b></li>`).join('')}</ul><button type="button" class="big" data-do="close-sheet">Oke</button>`);
 }
-
-function easyPassword() {
-  const [word, number] = crypto.getRandomValues(new Uint32Array(2));
-  return `${PASSWORD_WORDS[word % PASSWORD_WORDS.length]}${1000 + (number % 9000)}`;
-}
-
-const loginCard = (name, username, password) => openSheet('Tulis ini', `<h2>Tulis untuk ${esc(firstName(name))}</h2>
-  <dl class="login-card"><div><dt>Nama</dt><dd>${esc(username)}</dd></div><div><dt>Sandi</dt><dd>${esc(password)}</dd></div></dl>
-  <p class="hint">Sandi hanya muncul sekali</p><button type="button" class="big" data-do="close-sheet">Sudah ditulis</button>`);
 
 const askReset = (id) => openSheet('Sandi baru', `<h2>Ganti sandi ${esc(firstName(kidById(id).display_name))}?</h2>
   <p class="hint">Sandi lama tidak bisa dipakai lagi</p><button type="button" class="big" data-do="reset-yes" data-id="${esc(id)}">Ya, ganti</button>`);
@@ -479,7 +467,6 @@ async function createKid(form) {
   button.disabled = true;
   try {
     const password = easyPassword();
-    // The reply also signs in as the new child: that token is dropped on purpose.
     const { user } = await createAccount({ name, group, password });
     // The password is shown first: it must not be lost if saving the group fails.
     loginCard(name, user.username, password);

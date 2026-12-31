@@ -1,7 +1,5 @@
-// Names: reading a pasted list, matching a child to that list, and finding a free login name.
-import { api } from './api.js';
+// Names: reading a pasted list and matching a child to that list.
 import { GROUPS } from './schedule.js';
-import { firstName, toUsername } from './text.js';
 
 /** For pengurus only: a child never sees this. PMB are the newest. An empty level is an ordinary misdinar. */
 export const LEVELS = [['senior', 'Senior'], ['', 'Misdinar'], ['pmb', 'PMB']];
@@ -52,18 +50,4 @@ export function matchRoster(users, name, group) {
     const words = sameName(user.display_name).split(' ');
     return typed.split(' ').every((word) => words.includes(word));
   });
-}
-
-/** Makes a child's account under the first free login name. The reply is signed in as that child. */
-export async function createAccount({ name, group, password }) {
-  const base = toUsername(firstName(name)).padEnd(3, '0');
-  const choices = [base, toUsername(name), ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${base.slice(0, 30)}${n}`)];
-  for (const username of new Set(choices.filter((choice) => choice.length >= 3))) {
-    try {
-      return await api('register', { body: { username, password, display_name: name, group_code: group, role: 'participant' } });
-    } catch (error) {
-      if (error.code !== 'username_taken') throw error;
-    }
-  }
-  throw Object.assign(new Error('username_taken'), { code: 'username_taken' });
 }

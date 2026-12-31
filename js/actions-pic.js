@@ -1,11 +1,13 @@
-// Sample server, part three: the PIC. A child who also looks after one group: sees who came, scans them, says thank you.
+// The rules, part three: the PIC. A child who also looks after one group: sees who came, scans them, says thank you.
 import { dayKey, expects, nextDuty, nextPractice, PRACTICE_TIME } from './schedule.js';
 import { isMistake, isOpen } from './attendance.js';
 import { groupOn } from './maker.js';
 import { groupHistory, scanNow } from './team.js';
-import { readQr } from './qr.js';
 
-export function picActions({ save, need, id, finished, dutyReply }) {
+/** Who marked or corrected a row is for the pengurus. */
+const forPic = ({ id, participant_id }) => ({ id, participant_id });
+
+export function picActions({ save, need, id, finished, dutyReply, codes }) {
   const groupOf = (db, user) => db.users.filter((u) => u.role !== 'supervisor' && user.group_code && u.group_code === user.group_code);
   const came = (db, child, day, session) => db.attendance.find((r) => r.participant_id === child.id && r.day === day && !isMistake(r) && (!session || r.mass_session === session.id));
   return {
@@ -31,7 +33,7 @@ export function picActions({ save, need, id, finished, dutyReply }) {
     },
     /** The scanned code itself is sent, never an id: a PIC cannot mark a child who is not standing there. */
     scan_member(db, body, params, user) {
-      const { id: childId, error } = readQr(body.code);
+      const { id: childId, error } = codes.read(body.code);
       need(!error, error);
       need(childId !== user.id, 'scan_self');
       const members = groupOf(db, user);
@@ -41,11 +43,11 @@ export function picActions({ save, need, id, finished, dutyReply }) {
       need(event, 'scan_closed');
       need(expects(event.day, event.session, db.overrides)(child), 'scan_not_listed');
       const known = came(db, child, event.day, event.session);
-      if (known) return { record: known, is_new: false };
+      if (known) return { record: forPic(known), is_new: false };
       need(!db.attendance.some((r) => r.participant_id === child.id && isOpen(r)), 'already_punched_in');
       const record = { id: id(), participant_id: child.id, day: event.day, mass_session: event.session.id, punch_in: new Date().toISOString(), punch_out: null, marked_by: user.id };
       save({ ...db, attendance: [...db.attendance, record] });
-      return { record, is_new: true };
+      return { record: forPic(record), is_new: true };
     },
     thank(db, body, params, user) {
       const child = db.users.find((u) => u.id === body.participant_id);

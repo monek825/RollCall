@@ -1,11 +1,12 @@
 import { demoApi, demoEnabled } from './demo.js';
 
 const TOKEN_KEY = 'attendance.sessionToken';
+// On the real site the sign-in is a cookie that scripts cannot read. What is kept here is only "somebody signed in before".
 let token = null;
 try { token = localStorage.getItem(TOKEN_KEY); } catch { /* storage unavailable */ }
 
 export const hasToken = () => !!token;
-export function setToken(value) {
+export function setToken(value = 'cookie') {
   token = value;
   try { value ? localStorage.setItem(TOKEN_KEY, value) : localStorage.removeItem(TOKEN_KEY); } catch { /* memory only */ }
 }
@@ -18,7 +19,6 @@ export async function api(action, { body, params = {} } = {}) {
   Object.entries(params).forEach(([key, value]) => { if (value !== null && value !== undefined) query.set(key, value); });
   const headers = { Accept: 'application/json' };
   if (body) headers['Content-Type'] = 'application/json';
-  if (token) headers['x-session-token'] = token;
 
   let response;
   try {

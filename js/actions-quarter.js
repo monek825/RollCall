@@ -1,4 +1,4 @@
-// Sample server, part two: kelompok per quarter, Mass schedule, pengurus on guard and kakak adik.
+// The rules, part two: kelompok per quarter, Mass schedule, pengurus on guard and kakak adik.
 import { dayKey, findSession, GROUPS, slotKey } from './schedule.js';
 import { GUARDS } from './maker.js';
 import { sameName } from './people.js';
@@ -39,9 +39,12 @@ export function importPeople(db, { staff = [], families = [] }) {
   return { db: joinFamilies(next, found), unknown, families: found.length };
 }
 
-export function quarterActions({ save, need }) {
+/** Every pengurus with their login name, which is empty until somebody makes their account. */
+const staffList = (db) => db.staff.map((person) => ({ ...person, username: db.users.find((user) => user.staff_id === person.id)?.username || '' }));
+
+export function quarterActions({ save, need, passwords, needPassword, freeUsername }) {
   return {
-    quarter_plan: (db) => ({ terms: db.terms, staff: db.staff, duty: db.duty, absences: db.absences }),
+    quarter_plan: (db) => ({ terms: db.terms, staff: staffList(db), duty: db.duty, absences: db.absences }),
     save_groups(db, body) {
       const known = new Set(db.users.filter((user) => user.role !== 'supervisor').map((user) => user.id));
       const { from, to, members, pics } = body;
@@ -60,7 +63,7 @@ export function quarterActions({ save, need }) {
     save_duty(db, body) {
       const staff = new Set(db.staff.map((person) => person.id));
       const isValid = (ids) => ids.length <= GUARDS && ids.every((person) => !person || staff.has(person));
-      need(Object.values(body.duty).every(isValid) && Object.keys(body.absences || {}).every((day) => DAY.test(day)), 'request_failed');
+      need(Object.values(body.duty).every(isValid) && Object.values(body.absences || {}).every((ids) => ids.every((one) => !one || staff.has(one))) && Object.keys(body.absences || {}).every((day) => DAY.test(day)), 'request_failed');
       save({ ...db, duty: { ...db.duty, ...body.duty }, absences: { ...db.absences, ...body.absences } });
       return { ok: true };
     },
@@ -73,12 +76,27 @@ export function quarterActions({ save, need }) {
       // One pengurus per kelompok: the new one takes over.
       const others = db.staff.filter((one) => one.id !== person.id).map((one) => (person.group_code && one.group_code === person.group_code ? { ...one, group_code: '' } : one));
       const staff = [...others, person].sort((a, b) => a.name.localeCompare(b.name));
-      save({ ...db, staff });
-      return { staff };
+      const next = { ...db, staff, users: db.users.map((user) => (user.staff_id === person.id ? { ...user, display_name: name } : user)) };
+      save(next);
+      return { staff: staffList(next) };
     },
-    remove_staff(db, body) {
+    /** Makes the account of a pengurus, or gives a new password when there already is one. */
+    staff_account(db, body, params, caller) {
+      const person = db.staff.find((one) => one.id === body.id);
+      need(person, 'request_failed');
+      const account = db.users.find((user) => user.staff_id === person.id);
+      needPassword('supervisor', body.password, account?.username);
+      // Your own password asks for the old one: that is change_password.
+      need(!account || account.id !== caller.id, 'own_account');
+      const user = { ...(account || { id: newId('staff_user'), username: freeUsername(db, person.name), role: 'supervisor', staff_id: person.id }), display_name: person.name, password: passwords.hash(body.password) };
+      const next = { ...db, users: [...db.users.filter((one) => one.id !== user.id), user] };
+      save(next);
+      return { username: user.username, staff: staffList(next) };
+    },
+    remove_staff(db, body, params, caller) {
+      need(caller.staff_id !== body.id, 'own_account');
       const without = (map) => Object.fromEntries(Object.entries(map).map(([key, ids]) => [key, ids.map((one) => (one === body.id ? '' : one))]));
-      save({ ...db, staff: db.staff.filter((person) => person.id !== body.id), duty: without(db.duty), absences: without(db.absences) });
+      save({ ...db, users: db.users.filter((user) => user.staff_id !== body.id), staff: db.staff.filter((person) => person.id !== body.id), duty: without(db.duty), absences: without(db.absences) });
       return { ok: true };
     },
     set_families(db, body) {

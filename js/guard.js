@@ -1,5 +1,6 @@
 // Jadwal, Jaga: two pengurus at every Mass, and who steps in when somebody is away.
 import { api } from './api.js';
+import { easyPassword, loginCard } from './logins.js';
 import { GROUPS } from './schedule.js';
 import { GUARDS, makeDuty, standIn, weekendOf } from './maker.js';
 import { clock, errorText, esc, shortDate, weekdayName } from './text.js';
@@ -116,7 +117,7 @@ function editStaff(id) {
   openSheet('Pengurus', `<h2>${person ? esc(person.name) : 'Pengurus baru'}</h2><form data-form="staff" data-id="${esc(id)}" novalidate>
     <label>Nama<input name="name" maxlength="64" autocomplete="off" value="${esc(person?.name || '')}"></label>
     <label>Jaga kelompok<select name="group"><option value="">Tidak ada</option>${GROUPS.map((g) => `<option${g === person?.group_code ? ' selected' : ''}>${g}</option>`).join('')}</select></label>
-    <button class="big">Simpan</button></form>${person ? `<button type="button" class="plain red" data-do="remove-staff" data-id="${esc(id)}">Hapus pengurus</button>` : ''}`);
+    <button class="big">Simpan</button></form>${person ? `<button type="button" class="big quiet" data-do="staff-account" data-id="${esc(id)}">${person.username ? 'Sandi baru' : 'Buat akun'}</button>${person.username ? `<p class="hint">Nama masuk: ${esc(person.username)}</p>` : ''}<button type="button" class="plain red" data-do="remove-staff" data-id="${esc(id)}">Hapus pengurus</button>` : ''}`);
 }
 async function saveStaff(form) {
   const name = form.elements.name.value.trim();
@@ -124,6 +125,12 @@ async function saveStaff(form) {
   const { staff } = await api('save_staff', { body: { id: form.dataset.id, name, group_code: form.elements.group.value } });
   change({ staff });
   staffSheet();
+}
+async function staffAccount(id) {
+  const password = easyPassword(2);
+  const { username, staff } = await api('staff_account', { body: { id, password } });
+  change({ staff });
+  loginCard(nameOf(id), username, password);
 }
 async function removeStaff(id) {
   await api('remove_staff', { body: { id } });
@@ -147,6 +154,9 @@ export const guardActions = {
   'save-away': saveAway,
   staff: staffSheet,
   'edit-staff': ({ id }) => editStaff(id),
+  'staff-account': ({ id }) => (data().staff.find((one) => one.id === id).username ? openSheet('Sandi baru', `<h2>Ganti sandi ${esc(nameOf(id))}?</h2><p class="hint">Sandi lama tidak bisa dipakai lagi</p>
+    <button type="button" class="big" data-do="staff-account-yes" data-id="${esc(id)}">Ya, ganti</button>`) : staffAccount(id)),
+  'staff-account-yes': ({ id }) => staffAccount(id),
   'remove-staff': ({ id }) => openSheet('Hapus pengurus', `<h2>Hapus ${esc(nameOf(id))}?</h2><p class="hint">Jadwal jaganya jadi kosong</p>
     <button type="button" class="big red" data-do="remove-staff-yes" data-id="${esc(id)}">Ya, hapus</button><button type="button" class="big quiet" data-do="staff">Tidak</button>`),
   'remove-staff-yes': ({ id }) => removeStaff(id),
