@@ -1,17 +1,41 @@
 // Run: node --test test/*.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { currentSession, dayKey, isFarFrom, nextDuty, upcomingRota, slotKey, GROUPS } from '../js/schedule.js';
-import { isDone, isMistake, isOpen } from '../js/attendance.js';
+import { currentSession, dayKey, isFarFrom, nextDuty, nextPractice, practiceGroups, upcomingRota, slotKey, GROUPS } from '../js/schedule.js';
+import { isDone, isMistake, isOpen, nextGoal, titleOf } from '../js/attendance.js';
 import { toUsername } from '../js/text.js';
 
 const at = (value) => new Date(value);
 
-test('a future Mass keeps its group whatever day the app is opened', () => {
-  const groupSeenOn = (day) => upcomingRota({}, at(`${day}T05:00:00Z`))
-    .find((s) => s.day === '2026-12-27' && s.session.id === 'sun_0800_yakobus').group;
-  const seen = ['2026-12-01', '2026-12-06', '2026-12-13', '2026-12-26'].map(groupSeenOn);
-  assert.equal(new Set(seen).size, 1);
+const january = () => upcomingRota({}, at('2027-01-01T05:00:00Z')).filter((s) => s.day < '2027-02');
+
+test('January follows the printed list', () => {
+  const groupAt = (day, time) => january().find((s) => s.day === day && s.session.time === time).group;
+  assert.equal(january().length, 30);
+  assert.equal(groupAt('2027-01-02', '17:00'), 'G');
+  assert.equal(groupAt('2027-01-03', '07:30'), 'N');
+  assert.equal(groupAt('2027-01-10', '10:30'), 'F');
+  assert.equal(groupAt('2027-01-17', '11:00'), 'L');
+  assert.equal(groupAt('2027-01-24', '08:00'), 'I');
+  assert.equal(groupAt('2027-01-31', '17:00'), 'F');
+});
+
+// The printed list lets the groups of Sunday practise the evening before, plus the group of the next Saturday.
+test('practice fits the duties', () => {
+  for (const day of ['02', '09', '16', '23', '30'].map((d) => `2027-01-${d}`)) {
+    const sunday = `2027-01-${String(Number(day.slice(8)) + 1).padStart(2, '0')}`;
+    const nextSaturday = `2027-01-${String(Number(day.slice(8)) + 7).padStart(2, '0')}`;
+    const due = january().filter((s) => [sunday, nextSaturday].includes(s.day)).map((s) => s.group);
+    for (const group of due) assert.ok(practiceGroups(day).includes(group), `${group} on ${day}`);
+  }
+  assert.equal(nextPractice('G', Date.parse('2027-01-01T05:00:00Z')), '2027-01-16');
+  assert.equal(nextPractice('', 0), '');
+});
+
+test('a month without a list is empty, never guessed', () => {
+  const february = upcomingRota({}, at('2027-02-01T05:00:00Z')).filter((s) => s.day < '2027-03');
+  assert.ok(february.length && february.every((s) => s.group === ''));
+  assert.equal(nextDuty('A', {}, Date.parse('2027-02-01T05:00:00Z')), null);
 });
 
 test('rota crosses the year end and stays sorted', () => {
@@ -21,7 +45,7 @@ test('rota crosses the year end and stays sorted', () => {
 });
 
 test('every group has a duty in a month', () => {
-  const groups = new Set(upcomingRota({}, at('2027-01-01T00:00:00Z')).map((s) => s.group));
+  const groups = new Set(january().map((s) => s.group));
   assert.deepEqual([...groups].sort(), GROUPS);
 });
 
@@ -65,4 +89,10 @@ test('an odd hour is noticed', () => {
   const [mass] = [currentSession('2027-01-05')];
   assert.ok(isFarFrom('2027-01-05', mass, Date.parse('2027-01-05T09:00:00+07:00')));
   assert.ok(!isFarFrom('2027-01-05', mass, Date.parse('2027-01-05T18:00:00+07:00')));
+});
+
+test('goals come closer and never go back', () => {
+  assert.deepEqual([0, 3, 7].map((n) => nextGoal(n)[0]), [3, 6, 12]);
+  assert.equal(nextGoal(48), null);
+  assert.deepEqual([2, 3, 23, 400].map(titleOf), ['', 'Misdinar Semangat', 'Misdinar Setia', 'Misdinar Andalan']);
 });

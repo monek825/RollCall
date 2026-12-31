@@ -1,0 +1,47 @@
+// Names: reading a pasted list, matching a child to that list, and finding a free login name.
+import { api } from './api.js';
+import { GROUPS } from './schedule.js';
+import { firstName, toUsername } from './text.js';
+
+const MAX_NAME = 64;
+export const sameName = (name) => String(name || '').normalize('NFD').replace(/[^\p{L}\s]/gu, '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Reads "Kelompok A" followed by one name per line. Numbers in front are dropped, lines with # are skipped. */
+export function parseRoster(text) {
+  let group = '';
+  const people = [];
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const clean = line.trim();
+    const heading = clean.match(/^kelompok\s+([a-z])\b/i)?.[1].toUpperCase();
+    const name = clean.replace(/^\d+[.)]?\s*/, '').replace(/\s+/g, ' ');
+    if (heading) group = GROUPS.includes(heading) ? heading : '';
+    else if (group && name && !clean.startsWith('#') && name.length <= MAX_NAME) people.push({ display_name: name, group_code: group });
+  }
+  return people;
+}
+
+/** Children on the pasted list who have no account yet and whose name holds every word that was typed. */
+export function matchRoster(users, name, group) {
+  const typed = sameName(name);
+  const waiting = users.filter((user) => !user.username && user.group_code === group);
+  const exact = waiting.filter((user) => sameName(user.display_name) === typed);
+  if (exact.length || !typed) return exact;
+  return waiting.filter((user) => {
+    const words = sameName(user.display_name).split(' ');
+    return typed.split(' ').every((word) => words.includes(word));
+  });
+}
+
+/** Makes a child's account under the first free login name. The reply is signed in as that child. */
+export async function createAccount({ name, group, password }) {
+  const base = toUsername(firstName(name)).padEnd(3, '0');
+  const choices = [base, toUsername(name), ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${base.slice(0, 30)}${n}`)];
+  for (const username of new Set(choices.filter((choice) => choice.length >= 3))) {
+    try {
+      return await api('register', { body: { username, password, display_name: name, group_code: group, role: 'participant' } });
+    } catch (error) {
+      if (error.code !== 'username_taken') throw error;
+    }
+  }
+  throw Object.assign(new Error('username_taken'), { code: 'username_taken' });
+}

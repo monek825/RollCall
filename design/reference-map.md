@@ -23,6 +23,21 @@
 
 Ask the parish and the misdinar committee before publishing. No photos of children are used.
 
+## Why a child comes back
+
+The aim is a child who wants to serve, not one who cannot put the phone down. So: no streaks, no points lost, no reminders that press, no public ranking.
+
+| Finding | Source | In the app |
+|---|---|---|
+| Feeling able and feeling connected went together with volunteers staying (803 students) | [Self-determination, PMC8701654](https://pmc.ncbi.nlm.nih.gov/articles/PMC8701654) | Own stars, the group's total, "Kelompok H punya 12 bintang" |
+| Thanks made helpers help again more often: 25 to 55 percent, 32 to 66 percent (adults and students) | [Grant and Gino 2010](https://read.qxmd.com/read/20515249/a-little-thanks-goes-a-long-way-explaining-why-gratitude-expressions-motivate-prosocial-behavior) | The PIC sends one thank you per duty |
+| People speed up when a goal is near (adults, coffee cards) | [Kivetz and others 2006](https://business.columbia.edu/faculty/research/goal-gradient-hypothesis-resurrected-purchase-acceleration-illusionary-goal) | Empty stars show how few are missing. Goals 3, 6, 12, 24, 48 fit about two duties a month |
+| "Being a helper" worked better than "helping" (149 children aged 3 to 6) | [Bryan, Master, Walton 2014](https://zendy.io/title/10.1111/cdev.12244) | Goals are names: Misdinar Rajin, Misdinar Setia |
+| Promised prizes can lower interest, more so with children; praise did not | [Deci, Koestner, Ryan 1999](https://pubmed.ncbi.nlm.nih.gov/10589297/), debated since | No prizes to buy with stars |
+| Low places on a ranking can discourage | [Team leaderboards, GaLA 2020](https://trepo.tuni.fi/bitstream/10024/130150/1/GaLA_Conf_2020_paper_leaderboard.pdf) | "Paling aktif" is for coordinators only |
+
+None of these studies is about altar servers, and most are about adults. Watch the attendance for one quarter before believing it works.
+
 ## Look
 
 One blue in two depths (`#0b3a78` ground, `#1668c7` buttons), white, ink, and gold `#ffc21a` for stars and their button only. Errors are red.

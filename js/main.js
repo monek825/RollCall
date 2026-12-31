@@ -3,33 +3,58 @@ import { demoEnabled } from './demo.js';
 import { errorText, esc, toUsername } from './text.js';
 import { icon } from './art.js';
 import { avatar, closeSheet, hideToast, openSheet, showTabs, toast } from './ui.js';
-import { CHILD_TABS, childScreen, claimStars, drawQr, loadChild, resetChild } from './child.js';
-import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters } from './coordinator.js';
+import { childScreen, claimStars, drawQr, loadChild, myTitle, resetChild, tabsFor, thanksSeen } from './child.js';
+import { friendSheet, thank } from './pic.js';
+import { createAccount } from './people.js';
+import { GROUPS } from './schedule.js';
+import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup } from './coordinator.js';
 import { readPhoto } from './photo.js';
 
 const REFRESH_MS = 60000;
 const QR_REFRESH_MS = 15000;
+const MIN_PASSWORD = 8;
 const app = document.getElementById('app');
-let state = { user: null, tab: 'home', name: '', error: '', sending: false };
+let state = { user: null, tab: 'home', name: '', error: '', sending: false, joining: false };
 
 const isCoordinator = () => state.user?.role === 'supervisor';
 
 // --- screens ---
 
 function loginScreen() {
-  const demo = demoEnabled() ? '<div class="demo"><button type="button" class="plain" data-do="demo" data-id="siti">Contoh Siti</button><button type="button" class="plain" data-do="demo" data-id="kakak">Contoh Kakak</button></div>' : '';
+  const demo = demoEnabled() ? '<div class="demo"><button type="button" class="plain" data-do="demo" data-id="siti">Contoh Siti</button><button type="button" class="plain" data-do="demo" data-id="pic">Contoh PIC</button><button type="button" class="plain" data-do="demo" data-id="kakak">Contoh Kakak</button></div>' : '';
   return `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt="" fetchpriority="high"></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
-    <form data-form="login" novalidate>${state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : ''}
-    <label>Nama<input name="name" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(state.name)}"></label>
-    <label>Sandi<span class="secret"><input name="password" type="password" autocomplete="current-password"><button type="button" data-do="peek" aria-label="Lihat sandi">${icon('eye')}</button></span></label>
-    <button class="big"${state.sending ? ' disabled' : ''}>Masuk</button>
-    <button type="button" class="plain" data-do="forgot">Lupa sandi?</button></form>${demo}</main>`;
+    <div class="switch" role="group" aria-label="Masuk atau buat akun">${[['', 'Masuk'], ['join', 'Buat akun']].map(([key, label]) => (
+    `<button type="button" data-do="gate" data-id="${key}" data-key="gate-${key}" aria-pressed="${state.joining === !!key}"><span>${label}</span></button>`)).join('')}</div>
+    <div id="gate">${gateForm()}</div>${demo}</main>`;
 }
+
+const gateError = () => (state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : '');
+const passwordField = (label, autocomplete) => `<label>${label}<span class="secret"><input name="password" type="password" autocomplete="${autocomplete}"><button type="button" data-do="peek" aria-label="Lihat sandi">${icon('eye')}</button></span></label>`;
+const gateForm = () => (state.joining ? joinForm() : loginForm());
+const joinForm = () => `<form data-form="join" novalidate>${gateError()}
+    <label>Nama lengkap<input name="name" maxlength="64" autocomplete="name" autocapitalize="words" spellcheck="false" value="${esc(state.name)}"></label>
+    <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label>
+    ${passwordField(`Buat sandi, minimal ${MIN_PASSWORD} huruf`, 'new-password')}
+    <button class="big">Buat akun</button></form>`;
+const loginForm = () => `<form data-form="login" novalidate>${gateError()}
+    <label>Nama<input name="name" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(state.name)}"></label>
+    ${passwordField('Sandi', 'current-password')}
+    <button class="big"${state.sending ? ' disabled' : ''}>Masuk</button>
+    <button type="button" class="plain" data-do="forgot">Lupa sandi?</button></form>`;
+
+/** Only the form changes, so the line under the two words can slide. */
+function showGate(joining) {
+  state = { ...state, joining, name: '', error: '' };
+  app.querySelectorAll('.switch button').forEach((button) => button.setAttribute('aria-pressed', String(!!button.dataset.id === joining)));
+  document.getElementById('gate').innerHTML = gateForm();
+}
+
+const meText = (user) => [isCoordinator() ? '' : myTitle(), user.group_code && `${user.role === 'pic' ? 'PIC kelompok' : 'Kelompok'} ${esc(user.group_code)}`].filter(Boolean).join(', ');
 
 function meScreen() {
   const { user } = state;
   return `<div class="deep banner"></div><label class="photo">${avatar(user, 'xxl')}<span class="round">${icon('camera')}</span><input type="file" accept="image/png,image/jpeg,image/webp" data-input="photo" aria-label="Ganti foto"></label>
-    <div class="say"><h1>${esc(user.display_name)}</h1>${user.group_code ? `<p>Kelompok ${esc(user.group_code)}</p>` : ''}<button type="button" class="big quiet" data-do="logout">Keluar</button></div>
+    <div class="say"><h1>${esc(user.display_name)}</h1>${meText(user) ? `<p>${meText(user)}</p>` : ''}<button type="button" class="big quiet" data-do="logout">Keluar</button></div>
     <img class="parish" src="./img/logo-paroki.webp" width="466" height="406" alt="Paroki Kelapa Gading">`;
 }
 
@@ -49,7 +74,7 @@ function render() {
   const { user, tab } = state;
   if (!user) draw(loginScreen());
   else draw(isCoordinator() ? coordinatorScreen(tab, meScreen()) : childScreen(tab, meScreen(), user));
-  showTabs(user && (isCoordinator() ? COORDINATOR_TABS : CHILD_TABS), tab);
+  showTabs(user && (isCoordinator() ? COORDINATOR_TABS : tabsFor(user)), tab);
   const search = app.querySelector('.search');
   if (search?.value) filterNames(search.value);
   if (!active) return;
@@ -59,7 +84,7 @@ function render() {
 }
 connect(render);
 
-const load = () => (isCoordinator() ? loadCoordinator() : loadChild().finally(render));
+const load = () => (isCoordinator() ? loadCoordinator() : loadChild(state.user).finally(render));
 const refresh = () => load().catch((error) => {
   if (error.code === 'login_required') signOut();
   toast(errorText(error), { error: true });
@@ -79,7 +104,7 @@ function signOut() {
   resetChild();
   resetCoordinator();
   closeSheet();
-  state = { user: null, tab: 'home', name: '', error: '', sending: false };
+  state = { user: null, tab: 'home', name: '', error: '', sending: false, joining: false };
   render();
 }
 
@@ -98,6 +123,28 @@ async function login(name, password) {
     render();
     app.querySelector('[name=password]').value = password;
     app.querySelector('[name=password]').focus();
+  }
+}
+
+/** A child makes their own account. It is always a child's account: a coordinator makes somebody PIC. */
+async function join(form) {
+  const name = form.elements.name.value.trim().replace(/\s+/g, ' ');
+  const group = form.elements.group.value;
+  const password = form.elements.password.value;
+  const problem = (!toUsername(name) && 'Isi nama dulu.') || (!group && 'Pilih kelompok dulu.') || (password.length < MIN_PASSWORD && errorText({ code: 'invalid_password' }));
+  if (problem) { toast(problem, { error: true }); return; }
+  const button = form.querySelector('.big');
+  button.disabled = true;
+  try {
+    const { token, user } = await createAccount({ name, group, password });
+    hideToast();
+    setToken(token);
+    await enter(user);
+    openSheet('Akun jadi', `<h2>Akunmu jadi!</h2><dl class="login-card"><div><dt>Nama masuk</dt><dd>${esc(user.username)}</dd></div></dl>
+      <p class="hint">Ingat nama ini dan sandimu</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
+  } catch (error) {
+    button.disabled = false;
+    toast(errorText(error), { error: true });
   }
 }
 
@@ -121,10 +168,14 @@ const actions = {
   tab: ({ id }) => { hideToast(); resetFilters(); state = { ...state, tab: id }; render(); window.scrollTo(0, 0); return id === 'qr' ? drawQr(state.user) : null; },
   refresh,
   claim: () => claimStars(state.user, render),
+  'thanks-seen': () => thanksSeen(render),
+  friend: ({ id }) => friendSheet(id),
+  thank: ({ id }) => thank(id),
+  gate: ({ id }) => showGate(!!id),
   'end-party': () => document.querySelector('#party dialog').close(),
   'close-sheet': closeSheet,
   forgot: () => openSheet('Lupa sandi', '<h2>Tanya kakak pendamping, ya!</h2><button type="button" class="big" data-do="close-sheet">Oke</button>'),
-  demo: ({ id }) => login(id, 'contoh123'),
+  demo: ({ id }) => login(id, id === 'pic' ? '123456' : 'contoh123'),
   peek: (_, button) => {
     const input = button.previousElementSibling;
     const hidden = input.type === 'password';
@@ -145,12 +196,14 @@ document.addEventListener('submit', (event) => {
   event.preventDefault();
   const form = event.target;
   if (form.dataset.form === 'login') run(login(form.elements.name.value.trim(), form.elements.password.value));
+  else if (form.dataset.form === 'join') run(join(form));
   else run(coordinatorForms[form.dataset.form]?.(form));
 });
 document.addEventListener('input', (event) => { if (event.target.dataset.input === 'search') filterNames(event.target.value); });
 document.addEventListener('change', (event) => {
   const { input } = event.target.dataset;
   if (input === 'group') pickGroup(event.target.value);
+  if (input === 'kid-group') run(saveGroup(event.target.dataset.id, event.target.value));
   if (input === 'day') run(pickDay(event.target.value));
   if (input === 'photo' && event.target.files[0]) run(savePhoto(event.target.files[0]));
 });
@@ -161,7 +214,7 @@ document.addEventListener('visibilitychange', () => { if (!idle()) return; refre
 setInterval(() => { if (idle()) refresh(); }, REFRESH_MS);
 
 // While a child holds up the QR: a new code, and a check whether they were just marked.
-setInterval(() => { if (idle() && state.tab === 'qr') { drawQr(state.user).catch(() => {}); loadChild().then(render).catch(() => { /* the slower refresh reports it */ }); } }, QR_REFRESH_MS);
+setInterval(() => { if (idle() && state.tab === 'qr') { drawQr(state.user).catch(() => {}); loadChild(state.user).then(render).catch(() => { /* the slower refresh reports it */ }); } }, QR_REFRESH_MS);
 
 (async function start() {
   if (!hasToken()) { render(); return; }

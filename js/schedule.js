@@ -16,7 +16,22 @@ const SCHEDULE = {
 };
 const ALL_SESSIONS = Object.values(SCHEDULE).flat();
 
-export const GROUPS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+export const GROUPS = [...'ABCDEFGHIJKLMN'];
+
+// The parish's own list, "Jadwal tugas Januari 2027": one letter per Mass, in the order of SCHEDULE.
+// A month without a list stays empty until a coordinator fills it in: a guessed group would send children to the wrong Mass.
+const ROTA = {
+  '2027-01-02': 'G', '2027-01-03': 'NHABC',
+  '2027-01-09': 'D', '2027-01-10': 'EKFIJ',
+  '2027-01-16': 'A', '2027-01-17': 'JGMLN',
+  '2027-01-23': 'K', '2027-01-24': 'LIDHE',
+  '2027-01-30': 'N', '2027-01-31': 'BMKCF',
+};
+// "Latihan rutin Januari 2027", the groups that practise that evening.
+const PRACTICE = {
+  '2027-01-02': 'HBCNAD', '2027-01-09': 'KIJEFA', '2027-01-16': 'GLNJMK', '2027-01-23': 'IHELDN', '2027-01-30': 'BCFMKI',
+};
+export const PRACTICE_TIME = '19:00';
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const OPEN_BEFORE_MS = 60 * 60 * 1000;
 
@@ -48,47 +63,22 @@ export function currentSession(day, now = Date.now(), site = '') {
 /** More than two hours before or after the start: probably the wrong Mass or the wrong day. */
 export const isFarFrom = (day, session, now = Date.now()) => Math.abs(now - sessionStart(day, session)) > 2 * 60 * 60 * 1000;
 
-function seededRandom(seed) {
-  let value = seed | 0;
-  return () => {
-    value = (value + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(value ^ (value >>> 15), value | 1);
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffled(list, random) {
-  const copy = [...list];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-// The whole month is always built first and past days are dropped by the caller.
-// Dropping them before the shuffle made every future group change from day to day.
-function monthRota(year, month) {
+function monthSlots(year, month) {
   const pad = (n) => String(n).padStart(2, '0');
   const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const slots = Array.from({ length: lastDay }, (_, i) => `${year}-${pad(month + 1)}-${pad(i + 1)}`)
+  return Array.from({ length: lastDay }, (_, i) => `${year}-${pad(month + 1)}-${pad(i + 1)}`)
     .filter((day) => [0, 6].includes(weekdayOf(day)))
-    .flatMap((day) => sessionsFor(day).map((session) => ({ day, session })));
-  const random = seededRandom(year * 100 + month + 1);
-  const mixedSlots = shuffled(slots, random);
-  const groups = shuffled(mixedSlots.map((_, i) => GROUPS[i % GROUPS.length]), random);
-  return mixedSlots.map((slot, i) => ({ ...slot, group: groups[i] }));
+    .flatMap((day) => sessionsFor(day).map((session, i) => ({ day, session, group: ROTA[day]?.[i] || '' })));
 }
 
 export const slotKey = (day, sessionId) => `${day}|${sessionId}`;
 
-/** Weekend rota for this month and next, soonest first, with coordinator edits applied. */
+/** Weekend rota for this month and next, soonest first, with coordinator edits applied. An empty group is not filled in yet. */
 export function upcomingRota(overrides = {}, now = new Date()) {
   const today = dayKey(now);
   const [year, month] = today.split('-').map(Number);
   const next = month === 12 ? [year + 1, 0] : [year, month];
-  return [...monthRota(year, month - 1), ...monthRota(...next)]
+  return [...monthSlots(year, month - 1), ...monthSlots(...next)]
     .filter((slot) => slot.day >= today)
     .map((slot) => ({ ...slot, group: overrides[slotKey(slot.day, slot.session.id)] || slot.group }))
     .sort((a, b) => sessionStart(a.day, a.session) - sessionStart(b.day, b.session));
@@ -105,4 +95,13 @@ export function nextDuty(group, overrides = {}, now = Date.now()) {
   const twoHours = 2 * 60 * 60 * 1000;
   return upcomingRota(overrides, new Date(now))
     .find((slot) => slot.group === group && sessionStart(slot.day, slot.session) + twoHours > now) || null;
+}
+
+export const practiceGroups = (day) => PRACTICE[day] || '';
+
+/** The day of a group's next practice, or an empty string. Practice counts as running for two hours. */
+export function nextPractice(group, now = Date.now()) {
+  const twoHours = 2 * 60 * 60 * 1000;
+  return Object.keys(PRACTICE).find((day) => (
+    group && PRACTICE[day].includes(group) && sessionStart(day, { time: PRACTICE_TIME }) + twoHours > now)) || '';
 }

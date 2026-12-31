@@ -1,13 +1,16 @@
 // Sample parish kept in this browser. Same actions and replies as the real service.
-import { dayKey, findSession, nextDuty, sessionsFor, slotKey, GROUPS } from './schedule.js';
-import { isMistake, isOpen, LIMITS } from './attendance.js';
+import { dayKey, findSession, nextDuty, sessionsFor, slotKey } from './schedule.js';
+import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
+import { matchRoster, sameName } from './people.js';
 
-const KEY = 'rollcall.demo-v4';
+const KEY = 'rollcall.demo-v5';
+// Made-up children: login name, name, group, how many past duties, own password.
 const SAMPLE_KIDS = [
-  ['budi', 'Budi Santoso'], ['siti', 'Siti Lestari'], ['rina', 'Rina Putri'], ['adi', 'Adi Pratama'],
-  ['maria', 'Maria Clara'], ['yosef', 'Yosef Nugraha'], ['agnes', 'Agnes Putri'], ['lukas', 'Lukas Wijaya'],
-  ['misdi', 'Misdi', '123456'],
+  ['budi', 'Budi Santoso', 'G', 4], ['siti', 'Siti Lestari', 'H', 5], ['adi', 'Adi Pratama', 'H', 2],
+  ['maria', 'Maria Clara', 'H', 1], ['yosef', 'Yosef Nugraha', 'G', 3], ['agnes', 'Agnes Putri', 'G', 0], ['lukas', 'Lukas Wijaya', 'B', 2],
+  ['misdi', 'Misdi', 'H', 0, '123456'], ['pic', 'Rina Putri', 'H', 3, '123456'],
 ];
+const isServer = (user) => user.role !== 'supervisor';
 const id = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const iso = (ms) => new Date(ms).toISOString();
 
@@ -33,15 +36,15 @@ function seed() {
   const users = [
     { id: 'demo-supervisor', username: 'kakak', display_name: 'Kak Maria', role: 'supervisor', password: 'contoh123' },
     { id: 'demo-admin', username: 'admin', display_name: 'Admin', role: 'supervisor', password: '123456' },
-    ...SAMPLE_KIDS.map(([username, name, password = 'contoh123'], i) => ({
-      id: `demo-${username}`, username, display_name: name, role: 'participant', password, group_code: GROUPS[i % GROUPS.length],
+    ...SAMPLE_KIDS.map(([username, name, group, , password = 'contoh123']) => ({
+      id: `demo-${username}`, username, display_name: name, role: username === 'pic' ? 'pic' : 'participant', password, group_code: group,
     })),
   ];
-  const past = pastWeekends(5).map((day, i) => {
+  const past = SAMPLE_KIDS.flatMap(([username, , , count]) => pastWeekends(count).map((day, i) => {
     const mass = sessionsFor(day)[0];
     const start = Date.parse(`${day}T${mass.time}:00+07:00`) - 600000;
-    return { id: `demo-past-${i}`, participant_id: 'demo-siti', day, mass_session: mass.id, punch_in: iso(start), punch_out: iso(start + 5400000) };
-  });
+    return { id: `demo-past-${username}-${i}`, participant_id: `demo-${username}`, day, mass_session: mass.id, punch_in: iso(start), punch_out: iso(start + 5400000) };
+  }));
   return {
     users,
     attendance: [
@@ -49,8 +52,9 @@ function seed() {
       { id: 'demo-siti-today', participant_id: 'demo-siti', day: today, mass_session: session, punch_in: iso(now - 100 * 60000), punch_out: iso(now - 20 * 60000) },
       ...past,
     ],
-    claims: past.map((record) => ({ attendance_id: record.id, participant_id: 'demo-siti' })),
+    claims: past.map((record) => ({ attendance_id: record.id, participant_id: record.participant_id })),
     overrides: {},
+    thanks: [],
   };
 }
 
@@ -102,7 +106,7 @@ const page = (rows, offset = 0) => {
 const OPEN_ACTIONS = {
   login(db, body) {
     const user = db.users.find((u) => u.username === body.username);
-    need(user, 'invalid_credentials');
+    need(user?.username, 'invalid_credentials');
     need(user.password === body.password, 'incorrect_password');
     return { token: user.id, user: publicUser(user) };
   },
@@ -110,8 +114,13 @@ const OPEN_ACTIONS = {
     need(/^[a-z0-9_]{3,32}$/.test(body.username), 'invalid_username');
     need(!db.users.some((u) => u.username === body.username), 'username_taken');
     need(String(body.password).length >= 8, 'invalid_password');
-    const user = { id: id(), username: body.username, display_name: body.display_name, role: 'participant', password: body.password, group_code: '' };
-    save({ ...db, users: [...db.users, user] });
+    need(sameName(body.display_name), 'invalid_display_name');
+    // A child on the pasted list takes over that entry, so earlier attendance stays theirs. The role never comes from here.
+    const listed = matchRoster(db.users, body.display_name, body.group_code);
+    need(listed.length < 2, 'name_not_unique');
+    const known = listed[0] || { id: id(), display_name: body.display_name, group_code: body.group_code || '' };
+    const user = { ...known, username: body.username, password: body.password, role: 'participant' };
+    save({ ...db, users: [...db.users.filter((u) => u.id !== user.id), user] });
     return { token: user.id, user: publicUser(user) };
   },
   logout: () => ({ ok: true }),
@@ -126,6 +135,10 @@ const ANY_ACTIONS = {
   },
 };
 
+const finished = (db, participantId, since = '') => db.attendance
+  .filter((r) => r.participant_id === participantId && isDone(r) && r.day >= since)
+  .sort((a, b) => b.punch_in.localeCompare(a.punch_in));
+
 const KID_ACTIONS = {
   my_attendance: (db, body, params, user) => page(db.attendance.filter((r) => r.participant_id === user.id), Number(params.offset || 0)),
   my_next_duty(db, body, params, user) {
@@ -134,7 +147,17 @@ const KID_ACTIONS = {
   },
   my_service_rewards(db, body, params, user) {
     const own = db.claims.filter((c) => c.participant_id === user.id);
-    return { points: own.length, claimed_attendance_ids: own.map((c) => c.attendance_id) };
+    const mates = new Set(db.users.filter((u) => isServer(u) && u.group_code === user.group_code).map((u) => u.id));
+    return {
+      points: own.length,
+      claimed_attendance_ids: own.map((c) => c.attendance_id),
+      group_points: user.group_code ? db.claims.filter((c) => mates.has(c.participant_id)).length : 0,
+      thanks_from: db.thanks.filter((t) => t.participant_id === user.id && !t.seen).map((t) => t.from_name),
+    };
+  },
+  see_thanks(db, body, params, user) {
+    save({ ...db, thanks: db.thanks.map((t) => (t.participant_id === user.id ? { ...t, seen: true } : t)) });
+    return { ok: true };
   },
   claim_service_point(db, body, params, user) {
     const record = db.attendance.find((r) => r.id === body.attendance_id && r.participant_id === user.id);
@@ -146,10 +169,37 @@ const KID_ACTIONS = {
   },
 };
 
+/** A PIC is a child who also looks after one group: sees it and says thank you, changes nothing. */
+const PIC_ACTIONS = {
+  my_group(db, body, params, user) {
+    const day = dayKey();
+    return {
+      members: db.users.filter((u) => isServer(u) && user.group_code && u.group_code === user.group_code).map((u) => {
+        const done = finished(db, u.id);
+        return {
+          id: u.id, display_name: u.display_name, profile_photo: u.profile_photo, count: done.length, last_day: done[0]?.day || '',
+          is_here: db.attendance.some((r) => r.participant_id === u.id && r.day === day && !isMistake(r)),
+          can_thank: !!done[0] && u.id !== user.id && !db.thanks.some((t) => t.attendance_id === done[0].id),
+        };
+      }),
+    };
+  },
+  thank(db, body, params, user) {
+    const child = db.users.find((u) => u.id === body.participant_id);
+    need(user.group_code && child?.group_code === user.group_code && child.id !== user.id, 'forbidden');
+    const [last] = finished(db, child.id);
+    need(last, 'request_failed');
+    if (!db.thanks.some((t) => t.attendance_id === last.id)) {
+      save({ ...db, thanks: [...db.thanks, { attendance_id: last.id, participant_id: child.id, from_name: user.display_name, seen: false }] });
+    }
+    return { ok: true };
+  },
+};
+
 const COORDINATOR_ACTIONS = {
   participants(db, body, params) {
     const day = dayKey();
-    const participants = db.users.filter((u) => u.role === 'participant').map((u) => ({
+    const participants = db.users.filter(isServer).map((u) => ({
       ...publicUser(u),
       today: db.attendance.filter((r) => r.participant_id === u.id && r.day === day && r.mass_session === params.mass_session)
         .sort((a, b) => b.punch_in.localeCompare(a.punch_in))[0] || null,
@@ -199,15 +249,61 @@ const COORDINATOR_ACTIONS = {
   },
   reset_password(db, body) {
     need(String(body.password).length >= 8, 'invalid_password');
-    need(db.users.some((u) => u.id === body.participant_id && u.role === 'participant'), 'request_failed');
+    need(db.users.some((u) => u.id === body.participant_id && isServer(u) && u.username), 'request_failed');
     save({ ...db, users: db.users.map((u) => (u.id === body.participant_id ? { ...u, password: body.password } : u)) });
     return { ok: true };
   },
   save_acolyte_group(db, body) {
-    save({ ...db, users: db.users.map((u) => (u.id === body.participant_id ? { ...u, group_code: body.group_code } : u)) });
+    save({ ...db, users: db.users.map((u) => (u.id === body.participant_id ? moved(u, body.group_code) : u)) });
     return { participant: publicUser(load().users.find((u) => u.id === body.participant_id)) };
   },
+  /** One PIC per group: a new one takes over from the old one. */
+  set_pic(db, body) {
+    const child = db.users.find((u) => u.id === body.participant_id && isServer(u));
+    need(child?.username, 'no_account');
+    need(child.group_code, 'no_group');
+    const roleOf = (u) => {
+      if (u.id === child.id) return body.is_pic ? 'pic' : 'participant';
+      return u.role === 'pic' && u.group_code === child.group_code && body.is_pic ? 'participant' : u.role;
+    };
+    save({ ...db, users: db.users.map((u) => ({ ...u, role: roleOf(u) })) });
+    return { ok: true };
+  },
+  /** Adds the names of a pasted list. A name that is already known only moves to its new group. */
+  import_participants(db, body) {
+    const known = new Map(db.users.filter(isServer).map((u) => [sameName(u.display_name), u]));
+    const wanted = new Map(body.participants.map((p) => [sameName(p.display_name), p]));
+    const fresh = [...wanted].filter(([name]) => !known.has(name)).map(([, p]) => ({
+      id: id(), username: '', display_name: p.display_name, role: 'participant', group_code: p.group_code,
+    }));
+    const users = db.users.map((u) => {
+      const entry = isServer(u) && wanted.get(sameName(u.display_name));
+      return entry ? moved(u, entry.group_code) : u;
+    });
+    save({ ...db, users: [...users, ...fresh] });
+    return { added: fresh.length, moved: users.filter((u, i) => u !== db.users[i]).length };
+  },
+  remove_participant(db, body) {
+    const child = db.users.find((u) => u.id === body.participant_id && isServer(u));
+    need(child, 'request_failed');
+    const keep = (row) => row.participant_id !== child.id;
+    save({ ...db, users: db.users.filter((u) => u !== child), attendance: db.attendance.filter(keep), claims: db.claims.filter(keep), thanks: db.thanks.filter(keep) });
+    return { ok: true };
+  },
+  service_stats(db, body, params) {
+    const items = db.users.filter(isServer).map((u) => {
+      const done = finished(db, u.id, params.since);
+      return { participant_id: u.id, count: done.length, last_day: done[0]?.day || '' };
+    });
+    return { items: items.filter((item) => item.count).sort((a, b) => b.count - a.count || b.last_day.localeCompare(a.last_day)) };
+  },
 };
+
+/** Being PIC belongs to a group, so it ends when the child changes group. */
+function moved(user, group) {
+  if (user.group_code === group) return user;
+  return { ...user, group_code: group, role: 'participant' };
+}
 
 export async function demoApi(action, { body = {}, params = {}, token } = {}) {
   const { db, closed } = closeOverdue(load());
@@ -215,8 +311,8 @@ export async function demoApi(action, { body = {}, params = {}, token } = {}) {
   const user = db.users.find((u) => u.id === token);
   need(user, 'login_required');
   if (ANY_ACTIONS[action]) return ANY_ACTIONS[action](db, body, params, user);
-  const allowed = user.role === 'supervisor' ? COORDINATOR_ACTIONS : KID_ACTIONS;
+  const allowed = { participant: KID_ACTIONS, pic: { ...KID_ACTIONS, ...PIC_ACTIONS }, supervisor: COORDINATOR_ACTIONS }[user.role];
   if (action === 'cutoff' && user.role === 'supervisor') return { closed };
-  need(allowed[action], KID_ACTIONS[action] || COORDINATOR_ACTIONS[action] ? 'forbidden' : 'request_failed');
+  need(allowed[action], KID_ACTIONS[action] || PIC_ACTIONS[action] || COORDINATOR_ACTIONS[action] ? 'forbidden' : 'request_failed');
   return allowed[action](db, body, params, user);
 }

@@ -19,6 +19,9 @@ const ERRORS = {
   qr_unknown: 'Ini bukan QR misdinar.',
   qr_old: 'QR lama. Minta anak buka lagi.',
   qr_no_child: 'Anak ini belum terdaftar.',
+  name_not_unique: 'Tulis nama lengkap.',
+  no_account: 'Anak ini belum buat akun.',
+  no_group: 'Pilih kelompok dulu.',
   storage_full: 'Memori HP penuh. Belum tersimpan.',
   photo_invalid: 'Pilih foto lain.',
 };
@@ -38,6 +41,12 @@ const clockFormat = new Intl.DateTimeFormat('id-ID', {
 export const clockOf = (iso) => (iso ? clockFormat.format(new Date(iso)).replace(':', '.') : '');
 
 export const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
+/** First name, plus an initial when two children in the list share it. */
+export function shortName(person, everybody) {
+  const [first, ...rest] = person.display_name.trim().split(/\s+/);
+  const twin = everybody.some((other) => other.id !== person.id && firstName(other.display_name) === first);
+  return twin && rest.length ? `${first} ${rest[0][0]}` : first;
+}
 export const initials = (name) => {
   const parts = String(name || '?').trim().split(/\s+/);
   return (parts.length > 1 ? parts[0][0] + parts.at(-1)[0] : parts[0].slice(0, 2)).toUpperCase();

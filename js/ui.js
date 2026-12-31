@@ -8,6 +8,10 @@ export function avatar(person, extra = '') {
   return `<span class="avatar ${extra}" aria-hidden="true">${esc(initials(person.display_name))}</span>`;
 }
 
+/** Page top of coordinators and PICs. The photo is the church named in the text. */
+export const head = (title, text, action = '', below = '') => `<header class="top deep"><img class="church" src="./img/${/Pegangsaan/.test(text) ? 'pegangsaan' : 'altar'}.webp" alt="">
+  <div class="top-row"><div><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}</div>${action}</div>${below}</header>`;
+
 // --- bottom menu ---
 // Hanz's sign-up tabs: the line slides to the tab under the pointer and takes the width of its
 // label, and a ripple starts where you press. The bar is kept between renders so it can slide.

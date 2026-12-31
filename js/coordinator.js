@@ -1,16 +1,18 @@
-// The coordinator's app: Absen (tap a face), Jadwal (which group), Anak (children).
+// The coordinator's app: Absen (tap a face), Jadwal (which group), Aktif (who serves most), Anak (children).
 import { api, apiAll } from './api.js';
-import { currentSession, dayKey, findSession, groupFor, GROUPS, isFarFrom, sessionsFor, sessionStart, slotKey, upcomingRota } from './schedule.js';
+import { currentSession, dayKey, findSession, groupFor, GROUPS, isFarFrom, PRACTICE_TIME, practiceGroups, sessionsFor, sessionStart, slotKey, upcomingRota } from './schedule.js';
 import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
-import { clock, clockOf, errorText, esc, firstName, shortDate, toUsername, weekdayName } from './text.js';
+import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName } from './text.js';
+import { createAccount, parseRoster } from './people.js';
 import { icon } from './art.js';
 import { readQr } from './qr.js';
 import { openScanner } from './scan.js';
-import { avatar, closeSheet, hideToast, openSheet, toast } from './ui.js';
+import { avatar, closeSheet, head, hideToast, openSheet, toast } from './ui.js';
 
-export const COORDINATOR_TABS = [['roll', 'check', 'Absen'], ['rota', 'calendar', 'Jadwal'], ['kids', 'people', 'Anak'], ['me', 'person', 'Saya']];
+export const COORDINATOR_TABS = [['roll', 'check', 'Absen'], ['rota', 'calendar', 'Jadwal'], ['stats', 'star', 'Aktif'], ['kids', 'people', 'Anak'], ['me', 'person', 'Saya']];
 const SEARCH_FROM = 12;
 const ROTA_STEP = 12;
+const STATS_STEP = 20;
 const PASSWORD_WORDS = ['kucing', 'kelinci', 'mangga', 'pisang', 'bintang', 'pelangi', 'gajah', 'jerapah', 'semangka', 'kereta', 'lumba', 'matahari'];
 
 const SITE_KEY = 'rollcall.site';
@@ -18,7 +20,7 @@ const HOLD_MS = 2 * 60 * 60 * 1000;
 
 const empty = {
   kids: null, open: [], overrides: {}, sessionId: '', heldAt: 0, farOk: '', viewDay: '', dayRecords: null,
-  busy: new Set(), failed: false, query: '', showAll: false, group: '', rotaCount: ROTA_STEP,
+  busy: new Set(), failed: false, query: '', showAll: false, group: '', rotaCount: ROTA_STEP, stats: null, period: 'month', statsCount: STATS_STEP,
 };
 let data = empty;
 let redraw = () => {};
@@ -50,6 +52,9 @@ async function closeForgotten(open) {
   return (await api('anomalies')).open_sessions || [];
 }
 
+const PERIODS = [['month', 'Bulan ini', () => `${today().slice(0, 8)}01`], ['all', 'Semua', () => '']];
+const loadStats = async () => (await api('service_stats', { params: { since: PERIODS.find(([key]) => key === data.period)[2]() } })).items;
+
 let loadRun = 0;
 export async function loadCoordinator() {
   loadRun += 1;
@@ -58,12 +63,12 @@ export async function loadCoordinator() {
   try {
     const issues = await api('anomalies');
     const open = await closeForgotten(issues.open_sessions || []).catch(() => issues.open_sessions || []);
-    const [roster, rota] = await Promise.all([
-      api('participants', { params: { mass_session: data.sessionId } }), api('mass_group_assignments'),
+    const [roster, rota, stats] = await Promise.all([
+      api('participants', { params: { mass_session: data.sessionId } }), api('mass_group_assignments'), loadStats().catch(() => null),
     ]);
     if (run !== loadRun || data.busy.size) return;
     const overrides = Object.fromEntries((rota.assignments || []).map((a) => [slotKey(a.day, a.mass_session), a.group_code]));
-    update({ kids: roster.participants || [], open, overrides, failed: false });
+    update({ kids: roster.participants || [], open, overrides, stats, failed: false });
   } catch (error) {
     if (run === loadRun) update({ failed: true });
     throw error;
@@ -80,12 +85,7 @@ function statusOf(kid) {
 }
 const STATUS_WORD = { in: 'Hadir', done: 'Sudah pulang', out: 'Belum hadir', 'late-out': 'Lupa pulang' };
 
-/** First name, plus an initial when two children share it. */
-function shortName(kid) {
-  const [first, ...rest] = kid.display_name.trim().split(/\s+/);
-  const twin = data.kids.some((other) => other.id !== kid.id && firstName(other.display_name) === first);
-  return twin && rest.length ? `${first} ${rest[0][0]}` : first;
-}
+const shortName = (kid) => shortNameIn(kid, data.kids);
 
 const face = (kid, attrs, badge = '', note = '') => `<button type="button" ${attrs} data-id="${esc(kid.id)}" data-name="${esc(kid.display_name.toLowerCase())}">
   <span class="face-wrap">${avatar(kid)}${badge}</span><b>${esc(shortName(kid))}</b>${note}</button>`;
@@ -100,9 +100,6 @@ const grid = (kids) => `<div class="grid">${kids.map(tile).join('')}</div>`;
 const searchBox = (count) => (count > SEARCH_FROM
   ? `<input class="search" type="search" data-input="search" data-key="search" placeholder="Cari nama" aria-label="Cari nama" value="${esc(data.query)}">` : '');
 
-/** The photo is the church of the Mass in the text. */
-const head = (title, text, action = '', below = '') => `<header class="top deep"><img class="church" src="./img/${/Pegangsaan/.test(text) ? 'pegangsaan' : 'altar'}.webp" alt="">
-  <div class="top-row"><div><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}</div>${action}</div>${below}</header>`;
 const dayPicker = () => `<label class="round day-pick">${icon('calendar')}
   <input type="date" data-input="day" data-key="day" max="${today()}" value="${data.viewDay || today()}" aria-label="Lihat hari lain"></label>`;
 
@@ -258,13 +255,15 @@ async function allOut() {
 
 // --- Jadwal ---
 
+const practiceRow = (day) => (practiceGroups(day) ? `<p class="slot practice"><b>${clock(PRACTICE_TIME)}</b><span>Latihan</span><strong>${[...practiceGroups(day)].join(' ')}</strong></p>` : '');
+
 function rota() {
   const slots = upcomingRota(data.overrides);
   const shown = slots.slice(0, data.rotaCount);
   const days = [...new Set(shown.map((slot) => slot.day))];
-  return `${head('Siapa tugas?', 'Kelompok A sampai H')}<div class="pad">${days.map((day) => `<h2>${esc(weekdayName(day))}, ${esc(shortDate(day))}</h2>
+  return `${head('Siapa tugas?', `Kelompok ${GROUPS[0]} sampai ${GROUPS.at(-1)}`)}<div class="pad">${days.map((day) => `<h2>${esc(weekdayName(day))}, ${esc(shortDate(day))}</h2>
     <div class="slots">${shown.filter((slot) => slot.day === day).map((slot) => `<button type="button" class="slot" data-do="slot" data-day="${day}" data-id="${slot.session.id}" data-key="slot-${day}-${slot.session.id}">
-      <b>${clock(slot.session.time)}</b><span>${esc(slot.session.site)}</span><i class="letter"><span class="sr">Kelompok </span>${slot.group}</i></button>`).join('')}</div>`).join('')}
+      <b>${clock(slot.session.time)}</b><span>${esc(slot.session.site)}</span><i class="letter${slot.group ? '' : ' unset'}">${slot.group ? `<span class="sr">Kelompok </span>${slot.group}` : '<span class="sr">Belum diisi</span>?'}</i></button>`).join('')}${practiceRow(day)}</div>`).join('')}
     ${slots.length > shown.length ? '<button type="button" class="big quiet" data-do="more-rota">Lagi</button>' : ''}</div>`;
 }
 
@@ -288,67 +287,107 @@ async function setSlot({ day, id, group }) {
   }
 }
 
+// --- Aktif ---
+
+/** Only coordinators see this order. Children see their own stars and their group's, never a rank. */
+function stats() {
+  const picks = `<div class="masses">${PERIODS.map(([key, label]) => (
+    `<button type="button" class="mass" data-do="period" data-id="${key}" data-key="period-${key}" aria-pressed="${key === data.period}">${label}</button>`)).join('')}</div>`;
+  const items = (data.stats || []).filter((item) => kidById(item.participant_id));
+  const rows = items.slice(0, data.statsCount).map((item) => {
+    const kid = kidById(item.participant_id);
+    const text = [kid.group_code && `Kelompok ${esc(kid.group_code)}`, `terakhir ${esc(shortDate(item.last_day))}`].filter(Boolean).join(', ');
+    return `<li><button type="button" class="slot person" data-do="kid" data-id="${esc(kid.id)}" data-key="stat-${esc(kid.id)}">${avatar(kid)}<span><b>${esc(kid.display_name)}</b>${text}</span><strong>${item.count}<span class="sr"> kali</span></strong></button></li>`;
+  }).join('');
+  return `${head('Paling aktif', '', '', picks)}<div class="pad">${rows ? `<ol class="slots">${rows}</ol>` : `<p class="hint">${data.stats ? 'Belum ada tugas' : 'Tidak bisa dimuat'}</p>`}
+    ${items.length > data.statsCount ? '<button type="button" class="big quiet" data-do="more-stats">Lagi</button>' : ''}</div>`;
+}
+async function pickPeriod(period) {
+  data = { ...data, period, statsCount: STATS_STEP };
+  update({ stats: await loadStats() });
+}
+
 // --- Anak ---
+
+const groupSelect = (input, current, none, attrs = '') => `<select data-input="${input}" data-key="${input}" aria-label="Kelompok" ${attrs}><option value="">${none}</option>${GROUPS.map((g) => (
+  `<option value="${g}"${g === current ? ' selected' : ''}>Kelompok ${g}</option>`)).join('')}</select>`;
 
 function kids() {
   const shown = data.kids.filter((kid) => !data.group || kid.group_code === data.group);
   return `${head('Anak', '', `<button type="button" class="round add" data-do="new-kid" aria-label="Tambah anak">${icon('plus')}</button>`)}
-    <div class="pad"><select data-input="group" data-key="group" aria-label="Kelompok"><option value="">Semua</option>${GROUPS.map((g) => `<option value="${g}"${g === data.group ? ' selected' : ''}>Kelompok ${g}</option>`).join('')}</select>${searchBox(data.kids.length)}
-    <div class="grid">${shown.map((kid) => face(kid, `class="tile" data-do="kid" data-key="kid-${esc(kid.id)}" aria-label="${esc(kid.display_name)}"`)).join('')}</div>
+    <div class="pad">${groupSelect('group', data.group, 'Semua')}${searchBox(data.kids.length)}
+    <div class="grid">${shown.map((kid) => face(kid, `class="tile" data-do="kid" data-key="kid-${esc(kid.id)}" aria-label="${esc(kid.display_name)}${kid.role === 'pic' ? ', PIC' : ''}"`, '', kid.role === 'pic' ? '<small>PIC</small>' : '')).join('')}</div>
     ${shown.length ? '' : '<p class="hint">Belum ada anak</p>'}</div>`;
 }
 
+const dutyRow = (record) => {
+  const mass = findSession(record.mass_session);
+  return `<li><b>${esc(weekdayName(record.day))}, ${esc(shortDate(record.day))}</b><span>${mass ? `${clock(mass.time)} ${esc(mass.site)}` : ''}</span></li>`;
+};
+
+/** Everything about one child: every duty served, the group, and what a coordinator can change. */
 async function kidSheet(id) {
   const kid = kidById(id);
-  const newPassword = `<button type="button" class="big quiet" data-do="reset" data-id="${esc(id)}">Sandi baru</button>`;
-  const draw = (history) => openSheet(kid.display_name, `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2><p class="hint">Nama masuk: ${esc(kid.username)}</p>
-    ${letters('set-group', kid.group_code, `data-id="${esc(id)}"`)}${history}${newPassword}`);
+  const isPic = kid.role === 'pic';
+  const account = kid.username ? `<button type="button" class="big quiet" data-do="pic" data-id="${esc(id)}">${isPic ? 'Berhenti jadi PIC' : 'Jadikan PIC'}</button>
+    <button type="button" class="big quiet" data-do="reset" data-id="${esc(id)}">Sandi baru</button>` : '';
+  const draw = (history) => openSheet(kid.display_name, `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>
+    <p class="hint">${kid.username ? `Nama masuk: ${esc(kid.username)}` : 'Belum buat akun'}${isPic ? '. PIC' : ''}</p>${history}
+    ${groupSelect('kid-group', kid.group_code, 'Tanpa kelompok', `data-id="${esc(id)}"`)}${account}
+    <button type="button" class="plain red" data-do="remove" data-id="${esc(id)}">Hapus anak</button>`);
   draw('<p class="hint">Memuat</p>');
   const sheet = document.getElementById('sheet');
   try {
     const rows = (await apiAll('history', { participant_id: id })).filter((r) => !isMistake(r));
     if (!sheet.open || sheet.getAttribute('aria-label') !== kid.display_name) return;
-    draw(`<p class="hint">Hadir ${rows.length} kali</p>`);
+    draw(rows.length ? `<h3>Tugas ${rows.length} kali</h3><ul class="duties" tabindex="0" aria-label="Semua tugas">${rows.map(dutyRow).join('')}</ul>` : '<h3>Belum pernah tugas</h3>');
   } catch (error) {
     toast(errorText(error), { error: true });
   }
 }
-async function saveGroup(id, group) {
+export async function saveGroup(id, group) {
   const kid = kidById(id);
-  const next = kid.group_code === group ? '' : group;
-  try {
-    await api('save_acolyte_group', { body: { participant_id: id, group_code: next } });
-    update({ kids: data.kids.map((k) => (k.id === id ? { ...k, group_code: next } : k)) });
-    closeSheet();
-    toast(next ? `${firstName(kid.display_name)} di kelompok ${next}` : 'Kelompok dihapus');
-  } catch (error) {
-    toast(errorText(error), { error: true });
-  }
+  await api('save_acolyte_group', { body: { participant_id: id, group_code: group } });
+  update({ kids: data.kids.map((k) => (k.id === id ? { ...k, group_code: group, role: 'participant' } : k)) });
+  closeSheet();
+  toast(group ? `${firstName(kid.display_name)} di kelompok ${group}` : 'Kelompok dihapus');
+}
+async function togglePic(id) {
+  const kid = kidById(id);
+  const isPic = kid.role !== 'pic';
+  await api('set_pic', { body: { participant_id: id, is_pic: isPic } });
+  closeSheet();
+  await loadCoordinator();
+  toast(isPic ? `${firstName(kid.display_name)} PIC kelompok ${kid.group_code}` : 'Bukan PIC lagi');
+}
+const askRemove = (id) => openSheet('Hapus anak', `<h2>Hapus ${esc(kidById(id).display_name)}?</h2><p class="hint">Semua tugas dan bintangnya ikut hilang</p>
+  <button type="button" class="big red" data-do="remove-yes" data-id="${esc(id)}">Ya, hapus</button><button type="button" class="big quiet" data-do="close-sheet">Tidak</button>`);
+async function removeKid(id) {
+  await api('remove_participant', { body: { participant_id: id } });
+  closeSheet();
+  await loadCoordinator();
+  toast('Dihapus');
 }
 
 const newKidSheet = () => openSheet('Anak baru', `<h2>Anak baru</h2><form data-form="new-kid" novalidate>
   <label>Nama<input name="name" maxlength="64" autocomplete="off" autofocus></label>
-  <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label><button class="big">Tambah</button></form>`);
+  <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label><button class="big">Tambah</button></form>
+  <button type="button" class="plain" data-do="paste-kids">Tempel daftar</button>`);
+
+const pasteSheet = () => openSheet('Tempel daftar', `<h2>Tempel daftar</h2><form data-form="paste-kids" novalidate>
+  <label>Kelompok, lalu satu nama per baris<textarea name="list" rows="8" autocomplete="off" spellcheck="false" placeholder="Kelompok A&#10;Budi Santoso&#10;Siti Lestari"></textarea></label><button class="big">Tambah</button></form>`);
+async function pasteKids(form) {
+  const participants = parseRoster(form.elements.list.value);
+  if (!participants.length) { toast('Tulis Kelompok A, lalu nama di bawahnya.', { error: true }); return; }
+  const { added, moved } = await api('import_participants', { body: { participants } });
+  closeSheet();
+  await loadCoordinator();
+  toast(`${added} anak baru${moved ? `, ${moved} pindah kelompok` : ''}`);
+}
 
 function easyPassword() {
   const [word, number] = crypto.getRandomValues(new Uint32Array(2));
   return `${PASSWORD_WORDS[word % PASSWORD_WORDS.length]}${1000 + (number % 9000)}`;
-}
-
-async function registerWithFreeName(name) {
-  const base = toUsername(firstName(name)).padEnd(3, '0');
-  const choices = [base, toUsername(name), ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${base.slice(0, 30)}${n}`)];
-  const password = easyPassword();
-  for (const username of new Set(choices.filter((choice) => choice.length >= 3))) {
-    try {
-      // The reply also signs in as the new child: that token is dropped on purpose.
-      const { user } = await api('register', { body: { username, password, display_name: name, role: 'participant' } });
-      return { user, password };
-    } catch (error) {
-      if (error.code !== 'username_taken') throw error;
-    }
-  }
-  throw Object.assign(new Error('username_taken'), { code: 'username_taken' });
 }
 
 const loginCard = (name, username, password) => openSheet('Tulis ini', `<h2>Tulis untuk ${esc(firstName(name))}</h2>
@@ -371,7 +410,9 @@ async function createKid(form) {
   if (!name || !group) { toast(name ? 'Pilih kelompok dulu.' : 'Isi nama dulu.', { error: true }); return; }
   button.disabled = true;
   try {
-    const { user, password } = await registerWithFreeName(name);
+    const password = easyPassword();
+    // The reply also signs in as the new child: that token is dropped on purpose.
+    const { user } = await createAccount({ name, group, password });
     // The password is shown first: it must not be lost if saving the group fails.
     loginCard(name, user.username, password);
     await api('save_acolyte_group', { body: { participant_id: user.id, group_code: group } });
@@ -387,7 +428,7 @@ async function createKid(form) {
 const loading = () => '<p class="hint loading" role="status">Memuat</p>';
 
 export function coordinatorScreen(tab, meScreen) {
-  const views = { roll, rota, kids };
+  const views = { roll, rota, stats, kids };
   let body = tab === 'me' ? meScreen : '';
   if (!body && !data.kids) body = data.failed ? '<div class="under"><h1>Tidak bisa dimuat</h1><button type="button" class="big" data-do="refresh">Coba lagi</button></div>' : loading();
   return `<main class="screen ${tab === 'me' ? 'me' : 'wide'}" data-screen="${tab}">${body || views[tab]()}</main>`;
@@ -410,7 +451,12 @@ export const coordinatorActions = {
   'set-slot': setSlot,
   'more-rota': () => update({ rotaCount: data.rotaCount + ROTA_STEP }),
   kid: ({ id }) => kidSheet(id),
-  'set-group': ({ id, group }) => saveGroup(id, group),
+  period: ({ id }) => pickPeriod(id),
+  'more-stats': () => update({ statsCount: data.statsCount + STATS_STEP }),
+  pic: ({ id }) => togglePic(id),
+  remove: ({ id }) => askRemove(id),
+  'remove-yes': ({ id }) => removeKid(id),
+  'paste-kids': pasteSheet,
   'new-kid': newKidSheet,
 };
 
@@ -434,6 +480,7 @@ export async function pickDay(day) {
 
 export const coordinatorForms = {
   'new-kid': createKid,
+  'paste-kids': pasteKids,
   async fix(form) {
     try {
       const punchOut = new Date(`${form.dataset.day}T${form.elements.time.value}:00+07:00`);
