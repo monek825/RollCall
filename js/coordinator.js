@@ -2,10 +2,12 @@
 import { api, apiAll } from './api.js';
 import { demoEnabled } from './demo.js';
 import { currentSession, dayKey, expects, findSession, GROUPS, isFarFrom, isPractice, nextDuty, PRACTICE_TIME, practiceGroups, sessionsFor, sessionStart, slotKey, upcomingRota, useSpecials } from './schedule.js';
+import { bySlot } from './feasts.js';
 import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName } from './text.js';
-import { newSpecialSheet, officersPage, specialList } from './special.js';
-import { createAccount, parseRoster } from './people.js';
+import { byLevel, feastOf, levelPage, massChips, officersPage, specialList } from './special.js';
+import { connectPlan, editTimes, forgetPlan, planActions, planForms } from './plan.js';
+import { createAccount, LEVELS, parseRoster } from './people.js';
 import { icon } from './art.js';
 import { readQr } from './qr.js';
 import { openScanner } from './scan.js';
@@ -20,15 +22,16 @@ const SITE_KEY = 'rollcall.site';
 const HOLD_MS = 2 * 60 * 60 * 1000;
 
 const empty = {
-  kids: null, open: [], specials: [], officers: null, overrides: {}, sessionId: '', heldAt: 0, farOk: '', viewDay: '', dayRecords: null,
+  kids: null, open: [], specials: [], officers: null, leveling: null, overrides: {}, sessionId: '', heldAt: 0, farOk: '', viewDay: '', dayRecords: null,
   busy: new Set(), failed: false, query: '', showAll: false, group: '', rotaCount: ROTA_STEP, stats: null, period: 'month', statsCount: STATS_STEP,
 };
 let data = empty;
 let redraw = () => {};
-export const resetCoordinator = () => { data = empty; };
+export const resetCoordinator = () => { data = empty; forgetPlan(); };
 export const connect = (render) => { redraw = render; };
 const update = (change) => { data = { ...data, ...change }; redraw(); };
 
+let saving = Promise.resolve();
 const today = () => dayKey();
 function mySite() {
   try { return localStorage.getItem(SITE_KEY) || ''; } catch { return ''; }
@@ -69,7 +72,7 @@ export async function loadCoordinator() {
     // Asked first: a Misa besar today is one of the Masses to choose from.
     const { items } = await api('special_masses').catch(() => ({ items: data.specials }));
     useSpecials(items);
-    data = { ...data, specials: items };
+    data = { ...data, specials: [...items].sort(bySlot) };
     keepSessionCurrent();
     const issues = await api('anomalies');
     const open = await closeForgotten(issues.open_sessions || []).catch(() => issues.open_sessions || []);
@@ -100,11 +103,13 @@ const shortName = (kid) => shortNameIn(kid, data.kids);
 const face = (kid, attrs, badge = '', note = '') => `<button type="button" ${attrs} data-id="${esc(kid.id)}" data-name="${esc(kid.display_name.toLowerCase())}">
   <span class="face-wrap">${avatar(kid)}${badge}</span><b>${esc(shortName(kid))}</b>${note}</button>`;
 
+const levelNote = (kid) => (kid.level ? `<small>${LEVELS.find(([key]) => key === kid.level)[1]}</small>` : '');
+
 /** A child outside today's group is in the page but hidden, so the search finds a substitute at once. */
 function tile(kid, isOther = false) {
   const { key } = statusOf(kid);
   const badge = key === 'out' ? '' : `<span class="badge">${key === 'late-out' ? '!' : icon('check')}</span>`;
-  return face(kid, `class="tile ${key}" data-do="tile" data-key="tile-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${STATUS_WORD[key]}"${isOther ? ' data-other hidden' : ''}${data.busy.has(kid.id) ? ' aria-busy="true"' : ''}`, badge, key === 'done' ? '<small>Pulang</small>' : '');
+  return face(kid, `class="tile ${key}" data-do="tile" data-key="tile-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${STATUS_WORD[key]}"${isOther ? ' data-other hidden' : ''}${data.busy.has(kid.id) ? ' aria-busy="true"' : ''}`, badge, key === 'done' ? '<small>Pulang</small>' : levelNote(kid));
 }
 
 const grid = (kids, others = []) => `<div class="grid">${kids.map((kid) => tile(kid)).join('')}${others.map((kid) => tile(kid, true)).join('')}</div>`;
@@ -149,9 +154,7 @@ function roll() {
   const shown = showAll ? data.kids : onDuty;
   const others = data.kids.filter((kid) => !shown.includes(kid));
   const isAnyoneHere = data.kids.some((kid) => isOpen(statusOf(kid).record));
-  const picks = masses.length > 1 ? `<div class="masses">${masses.map((mass) => (
-    `<button type="button" class="mass" data-do="mass" data-id="${mass.id}" data-key="mass-${mass.id}" aria-label="${clock(mass.time)} ${esc(mass.site)}" aria-pressed="${mass.id === active.id}">${clock(mass.time)}</button>`)).join('')}</div>` : '';
-  return `${head('Siapa hadir?', `${isTrial() ? 'Contoh: ' : ''}${massText(active)}`, dayPicker(), picks)}
+  return `${head('Siapa hadir?', `${isTrial() ? 'Contoh: ' : ''}${massText(active)}`, dayPicker(), massChips(masses, active, 'mass'))}
     <div class="pad">${data.kids.length ? `<button type="button" class="big scan" data-do="scan" data-key="scan">${icon('qr')}Scan QR</button>` : ''}${data.kids.length ? searchBox() : ''}
     ${data.kids.length ? `${grid(shown, others)}${NOT_FOUND}` : '<p class="hint">Belum ada anak</p><button type="button" class="big" data-do="new-kid">Tambah anak</button>'}
     ${showAll ? '' : '<button type="button" class="big quiet" data-do="show-all" data-key="show-all">Anak lain</button>'}
@@ -280,7 +283,7 @@ async function allOut() {
 const practiceRow = (day) => (practiceGroups(day) ? `<p class="slot practice"><b>${clock(PRACTICE_TIME)}</b><span>Latihan</span><strong>${[...practiceGroups(day)].join(' ')}</strong></p>` : '');
 
 function rota() {
-  if (data.officers) return officersPage(officersMass(), data.officers.order.map(kidById).filter(Boolean), searchBox(), NOT_FOUND);
+  if (data.officers) return officersPage(officersMass(), feastOf(officersMass(), data.specials), data.officers.order.map(kidById).filter(Boolean), searchBox(), NOT_FOUND);
   const slots = upcomingRota(data.overrides);
   const shown = slots.slice(0, data.rotaCount);
   const days = [...new Set(shown.map((slot) => slot.day))];
@@ -295,15 +298,15 @@ function openOfficers(id) {
   const { participant_ids: chosen } = data.specials.find((mass) => mass.id === id);
   // Chosen children first, but only when the page opens: tiles must not jump while tapping.
   const order = [...data.kids].sort((a, b) => chosen.includes(b.id) - chosen.includes(a.id)).map((kid) => kid.id);
+  closeSheet();
   update({ officers: { id, order }, query: '' });
   window.scrollTo(0, 0);
 }
-let saving = Promise.resolve();
 /** Saves in the order of the taps; a failed save shows what the server really has. */
 function saveOfficers(participantIds) {
   const mass = { ...officersMass(), participant_ids: participantIds };
   update({ specials: data.specials.map((m) => (m.id === mass.id ? mass : m)), query: '' });
-  saving = saving.then(() => api('save_special_mass', { body: mass })).catch((error) => {
+  saving = saving.then(() => api('save_special_mass', { body: { id: mass.id, participant_ids: participantIds } })).catch((error) => {
     toast(errorText(error), { error: true });
     return loadCoordinator().catch(() => {});
   });
@@ -316,15 +319,10 @@ function toggleOfficer(id) {
 export const addGroupOfficers = (group) => group && saveOfficers([
   ...new Set([...officersMass().participant_ids, ...data.kids.filter((kid) => kid.group_code === group).map((kid) => kid.id)]),
 ]);
-async function createSpecial(form) {
-  const { name, day, time, site } = Object.fromEntries(new FormData(form));
-  const { mass } = await api('save_special_mass', { body: { name, day, time, site, participant_ids: [] } });
-  useSpecials([...data.specials, mass]);
-  data = { ...data, specials: [...data.specials, mass] };
-  hideToast();
-  closeSheet();
-  openOfficers(mass.id);
-}
+connectPlan({
+  masses: () => data.specials,
+  saved: (items) => { useSpecials(items); update({ specials: [...items].sort(bySlot) }); },
+});
 const askRemoveSpecial = (id) => openSheet('Hapus Misa', `<h2>Hapus ${esc(officersMass().name)}?</h2><p class="hint">Daftar petugasnya ikut hilang</p>
   <button type="button" class="big red" data-do="remove-special-yes" data-id="${esc(id)}">Ya, hapus</button><button type="button" class="big quiet" data-do="close-sheet">Tidak</button>`);
 async function removeSpecial(id) {
@@ -381,10 +379,12 @@ const groupSelect = (input, current, none, attrs = '') => `<select data-input="$
   `<option value="${g}"${g === current ? ' selected' : ''}>Kelompok ${g}</option>`)).join('')}</select>`;
 
 function kids() {
+  if (data.leveling) return levelPage(data.leveling.level, data.leveling.order.map(kidById).filter(Boolean), data.kids, searchBox(), NOT_FOUND);
   const shown = data.kids.filter((kid) => !data.group || kid.group_code === data.group);
   return `${head('Anak', '', `<button type="button" class="round add" data-do="new-kid" aria-label="Tambah anak">${icon('plus')}</button>`)}
     <div class="pad">${groupSelect('group', data.group, 'Semua')}${searchBox()}
-    <div class="grid">${shown.map((kid) => face(kid, `class="tile" data-do="kid" data-key="kid-${esc(kid.id)}" aria-label="${esc(kid.display_name)}${kid.role === 'pic' ? ', PIC' : ''}"`, '', kid.role === 'pic' ? '<small>PIC</small>' : '')).join('')}</div>
+    ${data.kids.length ? '<button type="button" class="big quiet" data-do="levels" data-id="senior" data-key="levels">Atur senior dan PMB</button>' : ''}
+    ${byLevel(shown, (kid) => face(kid, `class="tile" data-do="kid" data-key="kid-${esc(kid.id)}" aria-label="${esc(kid.display_name)}${kid.role === 'pic' ? ', PIC' : ''}"`, '', kid.role === 'pic' ? '<small>PIC</small>' : ''))}
     ${shown.length ? NOT_FOUND : '<p class="hint">Belum ada anak</p>'}</div>`;
 }
 
@@ -403,7 +403,8 @@ async function kidSheet(id, canEdit = true) {
   const nextText = next ? `<p>Tugas berikutnya ${next.session.name ? `${esc(next.session.name)}, ` : ''}${esc(weekdayName(next.day))} ${esc(shortDate(next.day))}, ${clock(next.session.time)}</p>` : '';
   const draw = (history) => openSheet(kid.display_name, !canEdit ? `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>${nextText}${history}` : `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>
     <p class="hint">${kid.username ? `Nama masuk: ${esc(kid.username)}` : 'Belum buat akun'}${isPic ? '. PIC' : ''}</p>${nextText}${history}
-    ${groupSelect('kid-group', kid.group_code, 'Tanpa kelompok', `data-id="${esc(id)}"`)}${account}
+    ${groupSelect('kid-group', kid.group_code, 'Tanpa kelompok', `data-id="${esc(id)}"`)}
+    <select data-input="kid-level" aria-label="Tingkat" data-id="${esc(id)}">${LEVELS.map(([key, label]) => `<option value="${key}"${key === (kid.level || '') ? ' selected' : ''}>${label}</option>`).join('')}</select>${account}
     <button type="button" class="plain red" data-do="remove" data-id="${esc(id)}">Hapus anak</button>`);
   draw('<p class="hint">Memuat</p>');
   const sheet = document.getElementById('sheet');
@@ -422,6 +423,21 @@ export async function saveGroup(id, group) {
   closeSheet();
   toast(group ? `${firstName(kid.display_name)} di kelompok ${group}` : 'Kelompok dihapus');
 }
+/** Shown at once and saved behind it, one after the other. */
+export function saveLevel(id, level) {
+  update({ kids: data.kids.map((kid) => (kid.id === id ? { ...kid, level } : kid)), query: '' });
+  saving = saving.then(() => api('set_level', { body: { participant_id: id, level } })).catch((error) => {
+    toast(errorText(error), { error: true });
+    return loadCoordinator().catch(() => {});
+  });
+  return saving;
+}
+function openLevels(level) {
+  const order = [...data.kids].sort((a, b) => (b.level === level) - (a.level === level)).map((kid) => kid.id);
+  update({ leveling: level ? { level, order } : null, query: '' });
+  window.scrollTo(0, 0);
+}
+const tapLevel = (id) => saveLevel(id, kidById(id).level === data.leveling.level ? '' : data.leveling.level);
 async function togglePic(id) {
   const kid = kidById(id);
   const isPic = kid.role !== 'pic';
@@ -522,7 +538,10 @@ export const coordinatorActions = {
   'more-rota': () => update({ rotaCount: data.rotaCount + ROTA_STEP }),
   kid: ({ id }) => kidSheet(id),
   duties: ({ id }) => kidSheet(id, false),
-  'new-special': newSpecialSheet,
+  ...planActions,
+  'edit-times': () => editTimes(officersMass()),
+  levels: ({ id }) => openLevels(id),
+  level: ({ id }) => tapLevel(id),
   officers: ({ id }) => openOfficers(id),
   officer: ({ id }) => toggleOfficer(id),
   'officers-done': () => { update({ officers: null, query: '' }); window.scrollTo(0, 0); },
@@ -538,7 +557,7 @@ export const coordinatorActions = {
 };
 
 /** A search or a full list opened on one tab must not follow the coordinator to the next. */
-export const resetFilters = () => { data = { ...data, query: '', showAll: false, officers: null }; };
+export const resetFilters = () => { data = { ...data, query: '', showAll: false, officers: null, leveling: null }; };
 export const pickGroup = (group) => update({ group });
 
 export function filterNames(query) {
@@ -562,7 +581,7 @@ export async function pickDay(day) {
 export const coordinatorForms = {
   'new-kid': createKid,
   'paste-kids': pasteKids,
-  'new-special': createSpecial,
+  ...planForms,
   async fix(form) {
     try {
       const punchOut = new Date(`${form.dataset.day}T${form.elements.time.value}:00+07:00`);

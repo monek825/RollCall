@@ -44,3 +44,8 @@ One blue in two depths (`#0b3a78` ground, `#1668c7` buttons), white, ink, and go
 St. Rafael from the misdinar logo stands in the free space under the child's messages, so no line crosses a word or his face. The coordinator's header shows the church of the chosen Mass.
 Font: Plus Jakarta Sans, SIL Open Font License (`fonts/OFL.txt`).
 Motion is off with `prefers-reduced-motion`.
+
+## Misa besar times
+
+Dates come from the Easter calculation in `js/feasts.js`. Suggested times are what the parish had in 2026, as published by [HaiBunda](https://www.haibunda.com/trending/20260402155704-93-389101/28-jadwal-lengkap-misa-jumat-agung-2026-di-jakarta-cek-lengkapnya) (Pekan Suci, St Yakobus) and IDN Times ([Kamis Putih](https://www.idntimes.com/life/inspiration/jadwal-misa-paskah-2026-katedral-jakarta-00-98756-69wzg2), [Jumat Agung](https://www.idntimes.com/life/inspiration/jadwal-misa-jumat-agung-2026-di-seluruh-jakarta-00-98756-8pq5wn), [Malam Natal](https://www.idntimes.com/life/inspiration/jadwal-misa-malam-natal-2026-gereja-katolik-jakarta-00-98756-r7r7kb), [Natal](https://www.idntimes.com/life/inspiration/jadwal-misa-natal-2026-gereja-katolik-jakarta-00-98756-rtvdrr)).
+Not found, so the usual Sunday times are suggested: Minggu Paskah in both churches, Minggu Palma at Pegangsaan Dua. Not found and left empty: Sabtu Suci at Pegangsaan Dua. The page asks the pengurus to check the times.

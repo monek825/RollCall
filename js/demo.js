@@ -1,15 +1,16 @@
 // Sample parish kept in this browser. Same actions and replies as the real service.
 import { dayKey, findSession, isPractice, nextDuty, sessionsFor, SITES, slotKey, upcomingRota, useSpecials } from './schedule.js';
 import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
-import { matchRoster, sameName } from './people.js';
+import { LEVELS, matchRoster, sameName } from './people.js';
 
-const KEY = 'rollcall.demo-v5';
+const KEY = 'rollcall.demo-v6';
 // Made-up children: login name, name, group, how many past duties, own password.
 const SAMPLE_KIDS = [
   ['budi', 'Budi Santoso', 'G', 4], ['siti', 'Siti Lestari', 'H', 5], ['adi', 'Adi Pratama', 'H', 2],
   ['maria', 'Maria Clara', 'H', 1], ['yosef', 'Yosef Nugraha', 'G', 3], ['agnes', 'Agnes Putri', 'G', 0], ['lukas', 'Lukas Wijaya', 'B', 2],
   ['misdi', 'Misdi', 'H', 0, '123456'], ['pic', 'Rina Putri', 'H', 3, '123456'],
 ];
+const SAMPLE_LEVELS = { budi: 'senior', yosef: 'senior', adi: 'pmb', misdi: 'pmb' };
 const isServer = (user) => user.role !== 'supervisor';
 const id = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const iso = (ms) => new Date(ms).toISOString();
@@ -34,10 +35,10 @@ function seed() {
   const now = Date.now();
   const session = (sessionsFor(today)[0] || upcomingRota()[0].session).id; // no Mass today: the next one, as on the attendance page
   const users = [
-    { id: 'demo-supervisor', username: 'kakak', display_name: 'Kak Maria', role: 'supervisor', password: 'contoh123' },
+    { id: 'demo-supervisor', username: 'pengurus', display_name: 'Pengurus', role: 'supervisor', password: 'contoh123' },
     { id: 'demo-admin', username: 'admin', display_name: 'Admin', role: 'supervisor', password: '123456' },
     ...SAMPLE_KIDS.map(([username, name, group, , password = 'contoh123']) => ({
-      id: `demo-${username}`, username, display_name: name, role: username === 'pic' ? 'pic' : 'participant', password, group_code: group,
+      id: `demo-${username}`, username, display_name: name, role: username === 'pic' ? 'pic' : 'participant', password, group_code: group, level: SAMPLE_LEVELS[username] || '',
     })),
   ];
   const past = SAMPLE_KIDS.flatMap(([username, , , count]) => pastWeekends(count).map((day, i) => {
@@ -95,7 +96,8 @@ function closeOverdue(db) {
 }
 
 const need = (ok, code) => { if (!ok) throw new DemoError(code); };
-const publicUser = ({ password, ...user }) => user;
+/** Without the level: only the pengurus list sends it. */
+const publicUser = ({ password, level, ...user }) => user;
 
 const page = (rows, offset = 0) => {
   const sorted = [...rows].sort((a, b) => b.punch_in.localeCompare(a.punch_in));
@@ -205,6 +207,7 @@ const COORDINATOR_ACTIONS = {
     const day = dayKey();
     const participants = db.users.filter(isServer).map((u) => ({
       ...publicUser(u),
+      level: u.level || '',
       today: db.attendance.filter((r) => r.participant_id === u.id && r.day === day && r.mass_session === params.mass_session)
         .sort((a, b) => b.punch_in.localeCompare(a.punch_in))[0] || null,
     }));
@@ -295,15 +298,38 @@ const COORDINATOR_ACTIONS = {
     return { ok: true };
   },
   special_masses: (db) => ({ items: db.specials }),
+  /** Makes this the full list of Masses for one feast. One that already has petugas or attendance always stays. */
+  save_special_masses(db, body) {
+    const { name, days, masses } = body;
+    const isValid = (m) => /^\d{4}-\d{2}-\d{2}$/.test(m.day) && /^\d{2}:\d{2}$/.test(m.time) && SITES.includes(m.site) && days.includes(m.day);
+    need(name && name.length <= 40 && masses.every(isValid), 'mass_incomplete');
+    const key = (m) => `${m.day} ${m.time} ${m.site}`;
+    const isThis = (m) => m.name === name && days.includes(m.day);
+    const before = db.specials.filter(isThis);
+    const others = db.specials.filter((m) => !isThis(m));
+    need(!masses.some((m) => others.some((other) => key(other) === key(m))), 'mass_exists');
+    const isUsed = (m) => m.participant_ids.length || db.attendance.some((r) => r.mass_session === m.id && !isMistake(r));
+    const wanted = new Map(masses.map((m) => [key(m), m]));
+    const kept = before.filter((m) => wanted.has(key(m)) || isUsed(m));
+    const known = new Set(kept.map(key));
+    const fresh = [...wanted.values()].filter((m) => !known.has(key(m)));
+    need(fresh.every((m) => m.day >= dayKey()), 'mass_past');
+    const items = [...others, ...kept, ...fresh.map(({ day, time, site }) => ({ id: `big_${id()}`, name, day, time, site, participant_ids: [] }))];
+    save({ ...db, specials: items });
+    return { items };
+  },
   save_special_mass(db, body) {
-    const { name, day, time, site } = body;
-    need(name && /^\d{4}-\d{2}-\d{2}$/.test(day) && /^\d{2}:\d{2}$/.test(time) && SITES.includes(site), 'mass_incomplete');
-    need(body.id || day >= dayKey(), 'mass_past');
-    need(!db.specials.some((m) => m.id !== body.id && m.day === day && m.time === time && m.site === site), 'mass_exists');
+    const before = db.specials.find((m) => m.id === body.id);
+    need(before, 'request_failed');
     const known = new Set(db.users.filter(isServer).map((u) => u.id));
-    const mass = { id: body.id || `big_${id()}`, name, day, time, site, participant_ids: [...new Set(body.participant_ids)].filter((child) => known.has(child)) };
-    save({ ...db, specials: [...db.specials.filter((m) => m.id !== mass.id), mass] });
+    const mass = { ...before, participant_ids: [...new Set(body.participant_ids)].filter((child) => known.has(child)) };
+    save({ ...db, specials: db.specials.map((m) => (m.id === mass.id ? mass : m)) });
     return { mass };
+  },
+  set_level(db, body) {
+    need(LEVELS.some(([key]) => key === body.level) && db.users.some((u) => u.id === body.participant_id && isServer(u)), 'request_failed');
+    save({ ...db, users: db.users.map((u) => (u.id === body.participant_id ? { ...u, level: body.level } : u)) });
+    return { ok: true };
   },
   remove_special_mass(db, body) {
     need(!db.attendance.some((r) => r.mass_session === body.id && !isMistake(r)), 'mass_in_use');

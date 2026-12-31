@@ -29,8 +29,12 @@ New role `pic`: a child who also looks after one group. A PIC may do everything 
 | `import_participants` | supervisor | `participants`: `display_name`, `group_code` | `added`, `moved`. Known names only change group |
 | `remove_participant` | supervisor | `participant_id` | `ok`. Removes the child with attendance, stars and thanks |
 | `special_masses` | supervisor | none | `items`: `id`, `name`, `day`, `time`, `site`, `participant_ids` |
-| `save_special_mass` | supervisor | the same fields, without `id` for a new one | `mass`. Refuse a past day for a new one, an unknown church and a second one at the same day, time and church |
+| `save_special_masses` | supervisor | `name`, `days`, `masses` (`day`, `time`, `site`) | `items`: all Misa besar. Makes `masses` the full list for that name on those days: adds new ones, keeps known ones with their petugas, removes the rest. One with petugas or attendance is never removed here. Refuse a new one in the past, an unknown church, and one that another Misa besar already has at that day, time and church |
+| `save_special_mass` | supervisor | `id`, `participant_ids` | `mass`. The petugas of one Mass |
+| `set_level` | supervisor | `participant_id`, `level`: `senior`, `pmb` or empty | `ok` |
 | `remove_special_mass` | supervisor | `id` | `ok`. Refuse it once somebody is marked as here |
+
+**Senior and PMB are for pengurus only.** Only `participants` may send `level`. `me`, `login`, `register`, `my_group` and every other reply to a child or PIC must leave it out.
 
 **Misa besar and practice.** `punch` must accept the id of a Misa besar and `sat_1830_latihan` as `mass_session`. Practice is attendance only: it never counts as a duty, so no star, no place in `service_stats`, no thank you. `my_next_duty` looks at the group's rota and at Misa besar with this child's name, whichever comes first, and also sends `time`, `site` and `name` (empty for a usual Mass). `my_group` sends the group's next `duty` in the same shape. The old id `weekday_1830_yakobus` was never a real Mass; keep it only so old rows can be read.
 

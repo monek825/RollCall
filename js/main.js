@@ -7,7 +7,7 @@ import { childScreen, claimStars, drawQr, loadChild, myTitle, resetChild, tabsFo
 import { friendSheet, thank } from './pic.js';
 import { createAccount } from './people.js';
 import { GROUPS } from './schedule.js';
-import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup, addGroupOfficers } from './coordinator.js';
+import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup, saveLevel, addGroupOfficers } from './coordinator.js';
 import { readPhoto } from './photo.js';
 
 const REFRESH_MS = 60000;
@@ -21,7 +21,7 @@ const isCoordinator = () => state.user?.role === 'supervisor';
 // --- screens ---
 
 function loginScreen() {
-  const demo = demoEnabled() ? '<div class="demo"><button type="button" class="plain" data-do="demo" data-id="siti">Contoh Siti</button><button type="button" class="plain" data-do="demo" data-id="pic">Contoh PIC</button><button type="button" class="plain" data-do="demo" data-id="kakak">Contoh Kakak</button></div>' : '';
+  const demo = demoEnabled() ? '<div class="demo"><button type="button" class="plain" data-do="demo" data-id="siti">Contoh Siti</button><button type="button" class="plain" data-do="demo" data-id="pic">Contoh PIC</button><button type="button" class="plain" data-do="demo" data-id="pengurus">Contoh Pengurus</button></div>' : '';
   return `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt="" fetchpriority="high"></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
     <div class="switch" role="group" aria-label="Masuk atau buat akun">${[['', 'Masuk'], ['join', 'Buat akun']].map(([key, label]) => (
     `<button type="button" data-do="gate" data-id="${key}" data-key="gate-${key}" aria-pressed="${state.joining === !!key}"><span>${label}</span></button>`)).join('')}</div>
@@ -182,7 +182,7 @@ const actions = {
   gate: ({ id }) => showGate(!!id),
   'end-party': () => document.querySelector('#party dialog').close(),
   'close-sheet': closeSheet,
-  forgot: () => openSheet('Lupa sandi', '<h2>Tanya kakak pendamping, ya!</h2><button type="button" class="big" data-do="close-sheet">Oke</button>'),
+  forgot: () => openSheet('Lupa sandi', '<h2>Tanya pengurus, ya!</h2><button type="button" class="big" data-do="close-sheet">Oke</button>'),
   demo: ({ id }) => login(id, id === 'pic' ? '123456' : 'contoh123'),
   peek: (_, button) => {
     const input = button.previousElementSibling;
@@ -213,6 +213,7 @@ document.addEventListener('change', (event) => {
   if (input === 'group') pickGroup(event.target.value);
   if (input === 'add-group') run(addGroupOfficers(event.target.value));
   if (input === 'kid-group') run(saveGroup(event.target.dataset.id, event.target.value));
+  if (input === 'kid-level') run(saveLevel(event.target.dataset.id, event.target.value)).then(closeSheet);
   if (input === 'day') run(pickDay(event.target.value));
   if (input === 'photo' && event.target.files[0]) run(savePhoto(event.target.files[0]));
 });

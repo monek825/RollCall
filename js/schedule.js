@@ -1,6 +1,5 @@
 // Parish Mass schedule and group rota. All days are Asia/Jakarta (WIB).
-const YAKOBUS = 'St Yakobus';
-const PEGANGSAAN = 'Pegangsaan Dua';
+import { bySlot, isFeast, PEGANGSAAN, YAKOBUS } from './feasts.js';
 
 // Session ids are stored in attendance rows: never rename them.
 const SCHEDULE = {
@@ -26,7 +25,7 @@ const ALL_SESSIONS = [...Object.values(SCHEDULE).flat(), PRACTICE_SESSION, ...RE
 
 // Misa besar that coordinators added: { id, name, day, time, site, participant_ids }.
 let specials = [];
-export const useSpecials = (list) => { specials = [...(list || [])].sort((a, b) => `${a.day}${a.time}`.localeCompare(`${b.day}${b.time}`)); };
+export const useSpecials = (list) => { specials = [...(list || [])].sort(bySlot); };
 const specialsOn = (day) => specials.filter((mass) => mass.day === day);
 
 export const GROUPS = [...'ABCDEFGHIJKLMN'];
@@ -53,13 +52,13 @@ export const dayKey = (date = new Date()) =>
 const weekdayOf = (day) => new Date(`${day}T12:00:00+07:00`).getUTCDay();
 
 const weekendMasses = (day) => ({ 0: SCHEDULE.sunday, 6: SCHEDULE.saturday })[weekdayOf(day)] || [];
-/** A Misa besar at the same time in the same church takes the place of the usual Mass. */
-const isReplaced = (day, session) => specialsOn(day).some((mass) => mass.time === session.time && mass.site === session.site);
+/** On a feast the usual Masses make way. Any other Misa besar only replaces the one at its own time and church. */
+const isReplaced = (day, session) => specialsOn(day).some((mass) => isFeast(mass.name) || (mass.time === session.time && mass.site === session.site));
 
 /** Everything attendance can be taken for on a day, in order of time. Most weekdays have nothing. */
 export function sessionsFor(day) {
   const usual = weekendMasses(day).filter((session) => !isReplaced(day, session));
-  return [...usual, ...specialsOn(day), ...(weekdayOf(day) === 6 ? [PRACTICE_SESSION] : [])].sort((a, b) => a.time.localeCompare(b.time));
+  return [...usual, ...specialsOn(day), ...(weekdayOf(day) === 6 && !specialsOn(day).length ? [PRACTICE_SESSION] : [])].sort((a, b) => a.time.localeCompare(b.time));
 }
 
 export const findSession = (id) => specials.find((mass) => mass.id === id) || ALL_SESSIONS.find((session) => session.id === id) || null;

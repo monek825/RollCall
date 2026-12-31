@@ -1,6 +1,7 @@
 // Run: node --test test/*.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { easterDay, nextSeasons } from '../js/feasts.js';
 import { currentSession, dayKey, expects, findSession, isFarFrom, isPractice, nextDuty, nextPractice, practiceGroups, sessionsFor, upcomingRota, slotKey, useSpecials, GROUPS } from '../js/schedule.js';
 import { isDone, isMistake, isOpen, nextGoal, titleOf } from '../js/attendance.js';
 import { shortName, toUsername } from '../js/text.js';
@@ -106,20 +107,42 @@ test('Saturday 18.30 is practice, weekdays have nothing', () => {
   assert.ok(findSession('weekday_1830_yakobus'));
 });
 
-test('a Misa besar has its own petugas and replaces the usual Mass', () => {
-  const easter = { id: 'big_1', name: 'Paskah', day: '2027-03-28', time: '08:00', site: 'St Yakobus', participant_ids: ['ani'] };
+test('a feast replaces the usual Masses of that day and has its own petugas', () => {
+  const easter = { id: 'big_1', name: 'Minggu Paskah', day: '2027-03-28', time: '08:00', site: 'St Yakobus', participant_ids: ['ani'] };
   useSpecials([easter]);
-  const eight = sessionsFor('2027-03-28').filter((s) => s.time === '08:00');
-  assert.deepEqual(eight, [easter]);
-  assert.equal(sessionsFor('2027-03-28').length, 5);
+  assert.deepEqual(sessionsFor('2027-03-28'), [easter]);
   assert.ok(expects('2027-03-28', easter)({ id: 'ani', group_code: 'B' }));
   assert.ok(!expects('2027-03-28', easter)({ id: 'budi', group_code: 'B' }));
   const now = Date.parse('2027-02-20T10:00:00+07:00');
-  assert.equal(nextDuty('B', {}, now, 'ani').session.name, 'Paskah');
+  assert.equal(nextDuty('B', {}, now, 'ani').session.name, 'Minggu Paskah');
   assert.equal(nextDuty('B', {}, now, 'budi'), null);
   assert.equal(nextDuty('G', {}, Date.parse('2027-01-01T10:00:00+07:00'), 'ani').day, '2027-01-02');
-  assert.ok(!upcomingRota({}, new Date(now + 20 * 86400000)).some((s) => s.day === '2027-03-28' && s.session.time === '08:00'));
+  assert.ok(!upcomingRota({}, new Date(now + 20 * 86400000)).some((s) => s.day === '2027-03-28'));
   useSpecials([]);
+});
+
+test('another Misa besar only replaces the Mass at its own time and church', () => {
+  const jubilee = { id: 'big_2', name: 'HUT Paroki', day: '2027-07-25', time: '08:00', site: 'St Yakobus', participant_ids: [] };
+  useSpecials([jubilee]);
+  const sunday = sessionsFor('2027-07-25');
+  assert.equal(sunday.length, 5);
+  assert.ok(sunday.includes(jubilee));
+  useSpecials([]);
+});
+
+test('Easter falls on the right day', () => {
+  const known = { 2024: '2024-03-31', 2025: '2025-04-20', 2026: '2026-04-05', 2027: '2027-03-28', 2028: '2028-04-16', 2029: '2029-04-01', 2038: '2038-04-25' };
+  for (const [year, day] of Object.entries(known)) assert.equal(easterDay(Number(year)), day);
+});
+
+test('the next feasts come with dates and times', () => {
+  const [easter, christmas] = nextSeasons('2026-12-31');
+  assert.deepEqual(easter.steps.map((step) => step.name), ['Minggu Palma', 'Kamis Putih', 'Jumat Agung', 'Sabtu Suci', 'Minggu Paskah']);
+  assert.deepEqual([easter.from, easter.to], ['2027-03-20', '2027-03-28']);
+  assert.deepEqual(easter.steps[2].slots.map((slot) => slot.day), Array(5).fill('2027-03-26'));
+  assert.deepEqual([christmas.from, christmas.to], ['2027-12-24', '2027-12-25']);
+  assert.equal(nextSeasons('2027-03-29')[0].id, 'natal');
+  assert.equal(nextSeasons('2027-03-28')[0].id, 'pekan-suci');
 });
 
 test('goals come closer and never go back', () => {

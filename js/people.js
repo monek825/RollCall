@@ -3,6 +3,8 @@ import { api } from './api.js';
 import { GROUPS } from './schedule.js';
 import { firstName, toUsername } from './text.js';
 
+/** For pengurus only: a child never sees this. PMB are the newest. An empty level is an ordinary misdinar. */
+export const LEVELS = [['senior', 'Senior'], ['', 'Misdinar'], ['pmb', 'PMB']];
 const MAX_NAME = 64;
 export const sameName = (name) => String(name || '').normalize('NFD').replace(/[^\p{L}\s]/gu, '').trim().toLowerCase().replace(/\s+/g, ' ');
 

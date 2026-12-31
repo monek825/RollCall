@@ -22,7 +22,7 @@ const ERRORS = {
   name_not_unique: 'Tulis nama lengkap.',
   no_account: 'Anak ini belum buat akun.',
   no_group: 'Pilih kelompok dulu.',
-  mass_incomplete: 'Isi tanggal dan jam dulu.',
+  mass_incomplete: 'Isi jam dan gerejanya dulu.',
   mass_past: 'Tanggal sudah lewat.',
   mass_exists: 'Misa ini sudah ada.',
   mass_in_use: 'Sudah ada yang hadir. Tidak bisa dihapus.',
