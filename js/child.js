@@ -1,7 +1,7 @@
 // The child's app: Tugas (home), QR (shown to the coordinator), Bintang (stars), Saya (me).
 // Every screen says one thing: a picture, one sentence, at most one button.
 import { api, apiAll } from './api.js';
-import { dayKey, findSession, isPractice, nextPractice, PRACTICE_TIME } from './schedule.js';
+import { dayKey, findSession, isPractice, PRACTICE_TIME } from './schedule.js';
 import { isDone, isOpen, nextGoal, titleOf } from './attendance.js';
 import { clock, errorText, esc, firstName, shortDate, weekdayName } from './text.js';
 import { confetti, icon } from './art.js';
@@ -14,7 +14,7 @@ export const tabsFor = (user) => (user.role === 'pic' ? [...CHILD_TABS.slice(0, 
 const LOGO = '<img class="logo" src="./img/logo-misdinar.png" width="660" height="536" alt="Misdinar Santo Rafael">';
 const churchPhoto = (site) => `<img class="church" src="./img/${/Pegangsaan/.test(site) ? 'pegangsaan' : 'yakobus'}.webp" alt="${esc(site)}">`;
 
-const empty = { records: [], claimed: new Set(), points: 0, groupPoints: 0, thanks: [], duty: null, claiming: false, failed: false };
+const empty = { records: [], claimed: new Set(), points: 0, groupPoints: 0, thanks: [], duty: null, practice: '', claiming: false, failed: false };
 let data = empty;
 export const resetChild = () => { data = empty; qr = ''; resetPic(); };
 
@@ -39,6 +39,7 @@ export async function loadChild(user) {
     groupPoints: Number(rewards.value?.group_points) || 0,
     thanks: rewards.value?.thanks_from || [],
     duty: next.value?.duty || null,
+    practice: next.value?.practice || '',
   };
   if (data.failed) throw records.reason;
 }
@@ -71,7 +72,7 @@ function home(name, user) {
     return page(`<span class="mark love">${icon('heart')}</span>`, `Terima kasih, ${name}!`, `Dari ${esc(firstName(data.thanks[0]))}, PIC kelompokmu`,
       '<button type="button" class="big" data-do="thanks-seen" data-key="thanks">Sama-sama</button>');
   }
-  const practice = nextPractice(user.group_code);
+  const { practice } = data;
   const practiceText = practice && `Latihan ${practice === dayKey() ? 'hari ini' : `${esc(weekdayName(practice))} ${esc(shortDate(practice))}`} jam ${clock(PRACTICE_TIME)}`;
   const session = data.duty && (findSession(data.duty.mass_session) || data.duty);
   if (!session) return page(LOGO, 'Belum ada tugas', practiceText, SHOW_QR);

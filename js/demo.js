@@ -1,16 +1,12 @@
 // Sample parish kept in this browser. Same actions and replies as the real service.
-import { dayKey, findSession, isPractice, nextDuty, sessionsFor, SITES, slotKey, upcomingRota, useSpecials } from './schedule.js';
+import { dayKey, findSession, isPractice, nextDuty, nextPractice, sessionsFor, SITES, slotKey, upcomingRota, useSpecials } from './schedule.js';
 import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
 import { LEVELS, matchRoster, sameName } from './people.js';
+import { groupOn } from './maker.js';
+import { SAMPLE_KIDS, SAMPLE_LEVELS, sampleCrowd, sampleStaff } from './demo-sample.js';
+import { importPeople, quarterActions, startTerms } from './demo-quarter.js';
 
-const KEY = 'rollcall.demo-v6';
-// Made-up children: login name, name, group, how many past duties, own password.
-const SAMPLE_KIDS = [
-  ['budi', 'Budi Santoso', 'G', 4], ['siti', 'Siti Lestari', 'H', 5], ['adi', 'Adi Pratama', 'H', 2],
-  ['maria', 'Maria Clara', 'H', 1], ['yosef', 'Yosef Nugraha', 'G', 3], ['agnes', 'Agnes Putri', 'G', 0], ['lukas', 'Lukas Wijaya', 'B', 2],
-  ['misdi', 'Misdi', 'H', 0, '123456'], ['pic', 'Rina Putri', 'H', 3, '123456'],
-];
-const SAMPLE_LEVELS = { budi: 'senior', yosef: 'senior', adi: 'pmb', misdi: 'pmb' };
+const KEY = 'rollcall.demo-v7';
 const isServer = (user) => user.role !== 'supervisor';
 const id = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const iso = (ms) => new Date(ms).toISOString();
@@ -38,8 +34,9 @@ function seed() {
     { id: 'demo-supervisor', username: 'pengurus', display_name: 'Pengurus', role: 'supervisor', password: 'contoh123' },
     { id: 'demo-admin', username: 'admin', display_name: 'Admin', role: 'supervisor', password: '123456' },
     ...SAMPLE_KIDS.map(([username, name, group, , password = 'contoh123']) => ({
-      id: `demo-${username}`, username, display_name: name, role: username === 'pic' ? 'pic' : 'participant', password, group_code: group, level: SAMPLE_LEVELS[username] || '',
+      id: `demo-${username}`, username, display_name: name, role: username === 'pic' ? 'pic' : 'participant', password, group_code: group, level: SAMPLE_LEVELS[username] || '', family: '',
     })),
+    ...sampleCrowd(),
   ];
   const past = SAMPLE_KIDS.flatMap(([username, , , count]) => pastWeekends(count).map((day, i) => {
     const mass = sessionsFor(day)[0];
@@ -57,6 +54,10 @@ function seed() {
     overrides: {},
     thanks: [],
     specials: [],
+    terms: [],
+    staff: sampleStaff(),
+    duty: {},
+    absences: {},
   };
 }
 
@@ -69,7 +70,7 @@ function load() {
   // Read every time: another tab may have saved since.
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    if (saved?.users?.length) return { specials: [], ...saved };
+    if (saved?.users?.length) return startTerms(saved);
   } catch { /* blocked or damaged storage */ }
   return memory || save(seed());
 }
@@ -96,8 +97,8 @@ function closeOverdue(db) {
 }
 
 const need = (ok, code) => { if (!ok) throw new DemoError(code); };
-/** Without the level: only the pengurus list sends it. */
-const publicUser = ({ password, level, ...user }) => user;
+/** Without level and family: only the pengurus list sends them. */
+const publicUser = ({ password, level, family, ...user }) => user;
 
 const page = (rows, offset = 0) => {
   const sorted = [...rows].sort((a, b) => b.punch_in.localeCompare(a.punch_in));
@@ -148,7 +149,8 @@ const dutyReply = (duty) => duty && { day: duty.day, mass_session: duty.session.
 const KID_ACTIONS = {
   my_attendance: (db, body, params, user) => page(db.attendance.filter((r) => r.participant_id === user.id), Number(params.offset || 0)),
   my_next_duty(db, body, params, user) {
-    return { duty: dutyReply(nextDuty(user.group_code, db.overrides, Date.now(), user.id)) };
+    const group = groupOn(db.terms, user);
+    return { duty: dutyReply(nextDuty(group, db.overrides, Date.now(), user.id)), practice: nextPractice(group, Date.now(), db.overrides) };
   },
   my_service_rewards(db, body, params, user) {
     const own = db.claims.filter((c) => c.participant_id === user.id);
@@ -179,7 +181,7 @@ const PIC_ACTIONS = {
   my_group(db, body, params, user) {
     const day = dayKey();
     return {
-      duty: dutyReply(nextDuty(user.group_code, db.overrides)),
+      duty: dutyReply(nextDuty(groupOn(db.terms, user), db.overrides)),
       members: db.users.filter((u) => isServer(u) && user.group_code && u.group_code === user.group_code).map((u) => {
         const done = finished(db, u.id);
         return {
@@ -203,11 +205,13 @@ const PIC_ACTIONS = {
 };
 
 const COORDINATOR_ACTIONS = {
+  ...quarterActions({ save, need }),
   participants(db, body, params) {
     const day = dayKey();
     const participants = db.users.filter(isServer).map((u) => ({
       ...publicUser(u),
       level: u.level || '',
+      family: u.family || '',
       today: db.attendance.filter((r) => r.participant_id === u.id && r.day === day && r.mass_session === params.mass_session)
         .sort((a, b) => b.punch_in.localeCompare(a.punch_in))[0] || null,
     }));
@@ -276,19 +280,20 @@ const COORDINATOR_ACTIONS = {
     save({ ...db, users: db.users.map((u) => ({ ...u, role: roleOf(u) })) });
     return { ok: true };
   },
-  /** Adds the names of a pasted list. A name that is already known only moves to its new group. */
+  /** Adds the names of a pasted list. A name that is already known only moves to its new group and gets its level. */
   import_participants(db, body) {
     const known = new Map(db.users.filter(isServer).map((u) => [sameName(u.display_name), u]));
     const wanted = new Map(body.participants.map((p) => [sameName(p.display_name), p]));
     const fresh = [...wanted].filter(([name]) => !known.has(name)).map(([, p]) => ({
-      id: id(), username: '', display_name: p.display_name, role: 'participant', group_code: p.group_code,
+      id: id(), username: '', display_name: p.display_name, role: 'participant', group_code: p.group_code, level: p.level || '', family: '',
     }));
     const users = db.users.map((u) => {
       const entry = isServer(u) && wanted.get(sameName(u.display_name));
-      return entry ? moved(u, entry.group_code) : u;
+      return entry ? { ...moved(u, entry.group_code), level: entry.level ?? u.level } : u;
     });
-    save({ ...db, users: [...users, ...fresh] });
-    return { added: fresh.length, moved: users.filter((u, i) => u !== db.users[i]).length };
+    const people = importPeople({ ...db, users: [...users, ...fresh] }, body);
+    save(people.db);
+    return { added: fresh.length, moved: users.filter((u, i) => u.group_code !== db.users[i].group_code).length, families: people.families, unknown: people.unknown };
   },
   remove_participant(db, body) {
     const child = db.users.find((u) => u.id === body.participant_id && isServer(u));

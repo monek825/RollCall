@@ -30,7 +30,7 @@ const specialsOn = (day) => specials.filter((mass) => mass.day === day);
 
 export const GROUPS = [...'ABCDEFGHIJKLMN'];
 
-// The parish's own list, "Jadwal tugas Januari 2027": one letter per Mass, in the order of SCHEDULE.
+// The parish's own lists, "Jadwal tugas" of January to March 2027: one letter per Mass, in the order of SCHEDULE.
 // A month without a list stays empty until a coordinator fills it in: a guessed group would send children to the wrong Mass.
 const ROTA = {
   '2027-01-02': 'G', '2027-01-03': 'NHABC',
@@ -38,13 +38,19 @@ const ROTA = {
   '2027-01-16': 'A', '2027-01-17': 'JGMLN',
   '2027-01-23': 'K', '2027-01-24': 'LIDHE',
   '2027-01-30': 'N', '2027-01-31': 'BMKCF',
-};
-// "Latihan rutin Januari 2027", the groups that practise that evening.
-const PRACTICE = {
-  '2027-01-02': 'HBCNAD', '2027-01-09': 'KIJEFA', '2027-01-16': 'GLNJMK', '2027-01-23': 'IHELDN', '2027-01-30': 'BCFMKI',
+  '2027-02-06': 'I', '2027-02-07': 'HAGMD',
+  '2027-02-13': 'C', '2027-02-14': 'FKEJB',
+  '2027-02-20': 'L', '2027-02-21': 'MGHNA',
+  '2027-02-27': 'E', '2027-02-28': 'IBDLJ',
+  '2027-03-06': 'H', '2027-03-07': 'DNBIL',
+  '2027-03-13': 'G', '2027-03-14': 'HKLCM',
+  '2027-03-20': 'E', '2027-03-21': 'IJNAF',
+  '2027-03-27': 'D', '2027-03-28': 'CEFBK',
 };
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const OPEN_BEFORE_MS = 60 * 60 * 1000;
+const PRACTICE_LOOKAHEAD_DAYS = 100;
+const addDays = (day, count) => new Date(Date.parse(`${day}T12:00:00Z`) + count * 86400000).toISOString().slice(0, 10);
 
 export const dayKey = (date = new Date()) =>
   new Date(date.getTime() + WIB_OFFSET_MS).toISOString().slice(0, 10);
@@ -77,25 +83,26 @@ export function currentSession(day, now = Date.now(), site = '') {
 /** More than two hours before or after the start: probably the wrong Mass or the wrong day. */
 export const isFarFrom = (day, session, now = Date.now()) => Math.abs(now - sessionStart(day, session)) > 2 * 60 * 60 * 1000;
 
-function monthSlots(year, month) {
+export const slotKey = (day, sessionId) => `${day}|${sessionId}`;
+const groupAt = (day, session, overrides) => overrides[slotKey(day, session.id)] || ROTA[day]?.[weekendMasses(day).indexOf(session)] || '';
+
+function monthSlots(year, month, overrides) {
   const pad = (n) => String(n).padStart(2, '0');
   const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   return Array.from({ length: lastDay }, (_, i) => `${year}-${pad(month + 1)}-${pad(i + 1)}`)
     .filter((day) => [0, 6].includes(weekdayOf(day)))
-    .flatMap((day) => weekendMasses(day).map((session, i) => ({ day, session, group: ROTA[day]?.[i] || '' })))
+    .flatMap((day) => weekendMasses(day).map((session) => ({ day, session, group: groupAt(day, session, overrides) })))
     .filter((slot) => !isReplaced(slot.day, slot.session));
 }
 
-export const slotKey = (day, sessionId) => `${day}|${sessionId}`;
-
-/** Weekend rota for this month and next, soonest first, with coordinator edits applied. An empty group is not filled in yet. */
+/** Weekend rota until the end of the quarter after next, soonest first, with coordinator edits applied. An empty group is not filled in yet. */
 export function upcomingRota(overrides = {}, now = new Date()) {
   const today = dayKey(now);
   const [year, month] = today.split('-').map(Number);
-  const next = month === 12 ? [year + 1, 0] : [year, month];
-  return [...monthSlots(year, month - 1), ...monthSlots(...next)]
+  const last = Math.ceil(month / 3) * 3 + 6;
+  return Array.from({ length: last - month + 1 }, (_, i) => new Date(Date.UTC(year, month - 1 + i, 1)))
+    .flatMap((first) => monthSlots(first.getUTCFullYear(), first.getUTCMonth(), overrides))
     .filter((slot) => slot.day >= today)
-    .map((slot) => ({ ...slot, group: overrides[slotKey(slot.day, slot.session.id)] || slot.group }))
     .sort((a, b) => sessionStart(a.day, a.session) - sessionStart(b.day, b.session));
 }
 
@@ -103,25 +110,36 @@ export function upcomingRota(overrides = {}, now = new Date()) {
 export function expects(day, session, overrides = {}) {
   if (session.participant_ids) return (kid) => session.participant_ids.includes(kid.id);
   const groups = isPractice(session.id)
-    ? practiceGroups(day)
+    ? practiceGroups(day, overrides)
     : upcomingRota(overrides).find((slot) => slot.day === day && slot.session.id === session.id)?.group || '';
   return (kid) => !!kid.group_code && groups.includes(kid.group_code);
 }
 
-/** Next Mass that has not ended yet (a Mass counts as running for two hours): the group's, or a Misa besar with this child's name. */
+/** Next Mass that has not ended yet (a Mass counts as running for two hours): the group's, or a Misa besar with this child's name.
+ * `group` is a letter, or a function of the day when the kelompok changes with the quarter. */
 export function nextDuty(group, overrides = {}, now = Date.now(), childId = '') {
   const twoHours = 2 * 60 * 60 * 1000;
   const named = specials.filter((mass) => mass.participant_ids.includes(childId)).map((mass) => ({ day: mass.day, session: mass, group: '' }));
-  const usual = group ? upcomingRota(overrides, new Date(now)).filter((slot) => slot.group === group) : [];
+  const groupOf = typeof group === 'function' ? group : () => group;
+  const usual = upcomingRota(overrides, new Date(now)).filter((slot) => slot.group && slot.group === groupOf(slot.day));
   const start = (slot) => sessionStart(slot.day, slot.session);
   return [...usual, ...named].sort((a, b) => start(a) - start(b)).find((slot) => start(slot) + twoHours > now) || null;
 }
 
-export const practiceGroups = (day) => PRACTICE[day] || '';
+/** The five groups of the next day and the one of the next Saturday practise. The parish's lists since September 2026 all follow this. */
+export function practiceGroups(day, overrides = {}) {
+  if (weekdayOf(day) !== 6 || specialsOn(day).length) return '';
+  return dutyGroups(addDays(day, 1), overrides) + dutyGroups(addDays(day, 7), overrides);
+}
+const dutyGroups = (day, overrides) => weekendMasses(day).filter((session) => !isReplaced(day, session)).map((session) => groupAt(day, session, overrides)).join('');
 
-/** The day of a group's next practice, or an empty string. Practice counts as running for two hours. */
-export function nextPractice(group, now = Date.now()) {
+/** The day of the next practice, or an empty string. `group` is a letter or a function of the day. Practice counts as running for two hours. */
+export function nextPractice(group, now = Date.now(), overrides = {}) {
   const twoHours = 2 * 60 * 60 * 1000;
-  return Object.keys(PRACTICE).find((day) => (
-    group && PRACTICE[day].includes(group) && sessionStart(day, { time: PRACTICE_TIME }) + twoHours > now)) || '';
+  const groupOf = typeof group === 'function' ? group : () => group;
+  const today = dayKey(new Date(now));
+  // The kelompok on the day of the Mass counts: the last practice of a quarter is already for the next one.
+  const serves = (day) => !!groupOf(day) && dutyGroups(day, overrides).includes(groupOf(day));
+  return Array.from({ length: PRACTICE_LOOKAHEAD_DAYS }, (_, i) => addDays(today, i)).find((day) => (
+    practiceGroups(day, overrides) && (serves(addDays(day, 1)) || serves(addDays(day, 7))) && sessionStart(day, { time: PRACTICE_TIME }) + twoHours > now)) || '';
 }

@@ -49,3 +49,18 @@ Motion is off with `prefers-reduced-motion`.
 
 Dates come from the Easter calculation in `js/feasts.js`. Suggested times are what the parish had in 2026, as published by [HaiBunda](https://www.haibunda.com/trending/20260402155704-93-389101/28-jadwal-lengkap-misa-jumat-agung-2026-di-jakarta-cek-lengkapnya) (Pekan Suci, St Yakobus) and IDN Times ([Kamis Putih](https://www.idntimes.com/life/inspiration/jadwal-misa-paskah-2026-katedral-jakarta-00-98756-69wzg2), [Jumat Agung](https://www.idntimes.com/life/inspiration/jadwal-misa-jumat-agung-2026-di-seluruh-jakarta-00-98756-8pq5wn), [Malam Natal](https://www.idntimes.com/life/inspiration/jadwal-misa-malam-natal-2026-gereja-katolik-jakarta-00-98756-r7r7kb), [Natal](https://www.idntimes.com/life/inspiration/jadwal-misa-natal-2026-gereja-katolik-jakarta-00-98756-rtvdrr)).
 Not found, so the usual Sunday times are suggested: Minggu Paskah in both churches, Minggu Palma at Pegangsaan Dua. Not found and left empty: Sabtu Suci at Pegangsaan Dua. The page asks the pengurus to check the times.
+
+## Kelompok, jadwal and jaga
+
+The rules come from the pengurus' own spreadsheet (September 2026 to March 2027), checked by script. No names from it are in this repository.
+
+| What the lists show | In `js/maker.js` |
+|---|---|
+| Kakak adik are in the same kelompok | They are placed and moved together |
+| About as many children, and as many new ones, in each of 14 kelompok | Size and level are balanced |
+| Six Masses a weekend, never the same kelompok twice | Same. Two weekends in a row only when there is no other way |
+| Saturday 18.30: the five kelompok of Sunday and the one of the next Saturday practise (27 of 29 lists exactly) | `practiceGroups()` follows from the rota |
+| Pengurus 1 is the kelompok's own pengurus, Pengurus 2 goes round | Same, and nobody guards two Masses less than two and a half hours apart |
+| "X gantiin Y" when somebody is away | Worked out after "Siapa berhalangan?" |
+
+The 14 colours are the spreadsheet's cell colours. The letter is always written on them, so nobody depends on colour alone.

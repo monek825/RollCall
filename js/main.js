@@ -7,7 +7,7 @@ import { childScreen, claimStars, drawQr, loadChild, myTitle, resetChild, tabsFo
 import { friendSheet, thank } from './pic.js';
 import { createAccount } from './people.js';
 import { GROUPS } from './schedule.js';
-import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup, saveLevel, addGroupOfficers } from './coordinator.js';
+import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorInputs, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup, saveLevel, addGroupOfficers } from './coordinator.js';
 import { readPhoto } from './photo.js';
 
 const REFRESH_MS = 60000;
@@ -49,7 +49,7 @@ function showGate(joining) {
   document.getElementById('gate').innerHTML = gateForm();
 }
 
-const meText = (user) => [isCoordinator() ? '' : myTitle(), user.group_code && `${user.role === 'pic' ? 'PIC kelompok' : 'Kelompok'} ${esc(user.group_code)}`].filter(Boolean).join(', ');
+const meText = (user) => [isCoordinator() ? '' : myTitle(), user.group_code && `${user.role === 'pic' ? 'PIC kelompok' : 'Kelompok'} <i class="letter" data-g="${esc(user.group_code)}">${esc(user.group_code)}</i>`].filter(Boolean).join('<br>');
 
 function meScreen() {
   const { user } = state;
@@ -210,6 +210,7 @@ document.addEventListener('submit', (event) => {
 document.addEventListener('input', (event) => { if (event.target.dataset.input === 'search') filterNames(event.target.value); });
 document.addEventListener('change', (event) => {
   const { input } = event.target.dataset;
+  if (coordinatorInputs[input]) run(coordinatorInputs[input](event.target));
   if (input === 'group') pickGroup(event.target.value);
   if (input === 'add-group') run(addGroupOfficers(event.target.value));
   if (input === 'kid-group') run(saveGroup(event.target.dataset.id, event.target.value));

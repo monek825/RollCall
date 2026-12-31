@@ -38,12 +38,12 @@ export function byLevel(kids, render) {
   return parts.map(([label, list]) => `<section class="level">${parts.length > 1 ? `<h2>${label}</h2>` : ''}<div class="grid">${list.map(render).join('')}</div></section>`).join('');
 }
 
-const pickTile = (action, everybody, picked) => (kid) => {
+export const pickTile = (action, everybody, picked) => (kid) => {
   const isOn = picked.has(kid.id);
   return `<button type="button" class="tile${isOn ? ' in' : ''}" data-do="${action}" data-id="${esc(kid.id)}" data-key="${action}-${esc(kid.id)}" data-name="${esc(kid.display_name.toLowerCase())}" aria-label="${esc(kid.display_name)}" aria-pressed="${isOn}">
     <span class="face-wrap">${avatar(kid)}${isOn ? `<span class="badge">${icon('check')}</span>` : ''}</span><b>${esc(shortName(kid, everybody))}</b>${kid.group_code ? `<small>${esc(kid.group_code)}</small>` : ''}</button>`;
 };
-const bar = (text, action, label, id = '') => `<div class="bar"><strong aria-live="polite">${text}</strong><button type="button" class="big" data-do="${action}" data-id="${esc(id)}" data-key="bar">${label}</button></div>`;
+export const bar = (text, action, label, id = '') => `<div class="bar"><strong aria-live="polite">${text}</strong><button type="button" class="big" data-do="${action}" data-id="${esc(id)}" data-key="bar">${label}</button></div>`;
 
 /** Every tap is saved at once, so there is no save button to forget. */
 export function officersPage(mass, feast, order, searchBox, notFound) {

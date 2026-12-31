@@ -27,6 +27,7 @@ const ERRORS = {
   mass_exists: 'Misa ini sudah ada.',
   mass_in_use: 'Sudah ada yang hadir. Tidak bisa dihapus.',
   storage_full: 'Memori HP penuh. Belum tersimpan.',
+  staff_exists: 'Nama ini sudah ada.',
   photo_invalid: 'Pilih foto lain.',
 };
 export const errorText = (error) => ERRORS[error?.code] || 'Gagal. Coba lagi.';
@@ -37,6 +38,9 @@ const format = (options) => {
 };
 export const weekdayName = format({ weekday: 'long' });
 export const shortDate = format({ day: 'numeric', month: 'short' });
+const monthName = format({ month: 'long' });
+/** "April sampai Juni" */
+export const quarterName = ({ from, to }) => `${monthName(from)} sampai ${monthName(to)}`;
 export const clock = (time) => time.replace(':', '.');
 
 const clockFormat = new Intl.DateTimeFormat('id-ID', {

@@ -258,6 +258,19 @@ textarea { font: inherit; width: 100%; padding: 14px 16px; border: 1.5px solid #
 .letters .letter:active { transform: scale(.92); }
 .letters .letter[aria-pressed=true] { background: var(--blue); color: #fff; }
 
+/* Each kelompok has the colour of the pengurus' spreadsheet. The letter is always there too, so colour is never the only sign. */
+[data-g] { --on: var(--ink); }
+[data-g=A] { --g: #f00; } [data-g=B] { --g: #f90; } [data-g=C] { --g: #ff0; } [data-g=D] { --g: #0f0; } [data-g=E] { --g: #0ff; }
+[data-g=F] { --g: #4a86e8; } [data-g=G] { --g: #00f; --on: #fff; } [data-g=H] { --g: #90f; --on: #fff; } [data-g=I] { --g: #f0f; } [data-g=J] { --g: #e6b8af; }
+[data-g=K] { --g: #f4cccc; } [data-g=L] { --g: #fce5cd; } [data-g=M] { --g: #93c47d; } [data-g=N] { --g: #a2c4c9; }
+.letter[data-g], .slot .letter[data-g], .letters .letter[data-g][aria-pressed] { background: var(--g); color: var(--on); }
+.letters .letter[data-g][aria-pressed=true] { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
+.say .letter { display: inline-grid; width: 36px; height: 36px; font-size: 1.0625rem; vertical-align: middle; }
+.led .slot { padding-left: 10px; }
+.times { max-height: min(400px, 46dvh); overflow-y: auto; }
+.wide-label { width: 100%; }
+.bar.two .big { flex: 1 1 0; min-width: 0; }
+
 /* Sheet, message, new star */
 .sheet { width: 100%; max-width: 480px; margin: auto auto 0; border: 0; padding: 0; border-radius: 24px 24px 0 0; color: inherit; max-height: 90dvh; }
 .sheet[open] { animation: rise .34s var(--out); }

@@ -2,14 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
-const { matchRoster, parseRoster } = await import('../js/people.js');
+const { matchRoster, parseList } = await import('../js/people.js');
 
 test('reads a pasted list', () => {
-  const list = parseRoster('# note\nlost line\nKELOMPOK A\n1. Ana  Putri\n2 Budi\n\nKelompok N\nCici\nKelompok Z\nNobody');
+  const { participants: list } = parseList('# note\nlost line\nKELOMPOK A\n1. Ana  Putri\n2 Budi\n\nKelompok N\nCici\nKelompok Z\nNobody');
   assert.deepEqual(list, [
     { display_name: 'Ana Putri', group_code: 'A' }, { display_name: 'Budi', group_code: 'A' }, { display_name: 'Cici', group_code: 'N' },
   ]);
-  assert.deepEqual(parseRoster(''), []);
+  assert.deepEqual(parseList(''), { participants: [], families: [], staff: [] });
+  assert.deepEqual(parseList('Kelompok B\n1. Ana Putri (PMB)\nBudi (senior)\nKakak adik\nAna Putri + Budi\nAna\nPengurus\nAyu (b)\nBram'), {
+    participants: [{ display_name: 'Ana Putri', group_code: 'B', level: 'pmb' }, { display_name: 'Budi', group_code: 'B', level: 'senior' }],
+    families: [['Ana Putri', 'Budi']],
+    staff: [{ name: 'Ayu', group_code: 'B' }, { name: 'Bram', group_code: '' }],
+  });
 });
 
 test('finds a child on the list by part of the name', () => {

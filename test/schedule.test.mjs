@@ -34,9 +34,9 @@ test('practice fits the duties', () => {
 });
 
 test('a month without a list is empty, never guessed', () => {
-  const february = upcomingRota({}, at('2027-02-01T05:00:00Z')).filter((s) => s.day < '2027-03');
-  assert.ok(february.length && february.every((s) => s.group === ''));
-  assert.equal(nextDuty('A', {}, Date.parse('2027-02-01T05:00:00Z')), null);
+  const april = upcomingRota({}, at('2027-04-01T05:00:00Z')).filter((s) => s.day < '2027-05');
+  assert.ok(april.length && april.every((s) => s.group === ''));
+  assert.equal(nextDuty('A', {}, Date.parse('2027-04-01T05:00:00Z')), null);
 });
 
 test('rota crosses the year end and stays sorted', () => {
@@ -113,11 +113,11 @@ test('a feast replaces the usual Masses of that day and has its own petugas', ()
   assert.deepEqual(sessionsFor('2027-03-28'), [easter]);
   assert.ok(expects('2027-03-28', easter)({ id: 'ani', group_code: 'B' }));
   assert.ok(!expects('2027-03-28', easter)({ id: 'budi', group_code: 'B' }));
-  const now = Date.parse('2027-02-20T10:00:00+07:00');
+  const now = Date.parse('2027-03-10T10:00:00+07:00'); // B only has 28 March left, and Easter takes that Mass
   assert.equal(nextDuty('B', {}, now, 'ani').session.name, 'Minggu Paskah');
   assert.equal(nextDuty('B', {}, now, 'budi'), null);
   assert.equal(nextDuty('G', {}, Date.parse('2027-01-01T10:00:00+07:00'), 'ani').day, '2027-01-02');
-  assert.ok(!upcomingRota({}, new Date(now + 20 * 86400000)).some((s) => s.day === '2027-03-28'));
+  assert.ok(!upcomingRota({}, new Date(now)).some((s) => s.day === '2027-03-28'));
   useSpecials([]);
 });
 
