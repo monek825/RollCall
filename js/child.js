@@ -1,0 +1,95 @@
+// The child's app: Tugas (home), Bintang (stars), Saya (me).
+// Every screen says one thing: a picture, one sentence, at most one button.
+import { api, apiAll } from './api.js';
+import { dayKey, findSession } from './schedule.js';
+import { isDone, isOpen } from './attendance.js';
+import { clock, errorText, esc, firstName, shortDate, weekdayName } from './text.js';
+import { confetti, icon } from './art.js';
+import { tabBar, toast } from './ui.js';
+
+const TABS = [['home', 'home', 'Tugas'], ['stars', 'star', 'Bintang'], ['me', 'person', 'Saya']];
+const LOGO = '<img class="logo" src="./img/logo-misdinar.png" width="660" height="536" alt="Misdinar Santo Rafael">';
+const churchPhoto = (site) => `<img class="church ${/Pegangsaan/.test(site) ? '' : 'statue'}" src="./img/${/Pegangsaan/.test(site) ? 'pegangsaan' : 'yakobus'}.webp" width="1000" height="750" alt="${esc(site)}">`;
+
+const empty = { records: [], claimed: new Set(), points: 0, duty: null, claiming: false, failed: false };
+let data = empty;
+export const resetChild = () => { data = empty; };
+
+export async function loadChild() {
+  const [records, rewards, next] = await Promise.allSettled([
+    apiAll('my_attendance'), api('my_service_rewards'), api('my_next_duty'),
+  ]);
+  data = {
+    ...data,
+    failed: records.status === 'rejected',
+    records: records.value || data.records,
+    claimed: rewards.value ? new Set(rewards.value.claimed_attendance_ids) : data.claimed,
+    points: rewards.value ? Number(rewards.value.points) || 0 : data.points,
+    duty: next.value?.duty || null,
+  };
+  if (data.failed) throw records.reason;
+}
+
+const waitingStars = () => data.records.filter((r) => isDone(r) && !data.claimed.has(r.id));
+const page = (picture, title, text = '', button = '') => `<div class="picture${button || picture.includes('church') ? '' : ' close-by'}">${picture}</div>
+  <div class="say"><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}${button}</div>`;
+
+function home() {
+  if (data.failed && !data.records.length) {
+    return page(LOGO, 'Tidak bisa dimuat', '', '<button type="button" class="big" data-do="refresh">Coba lagi</button>');
+  }
+  const active = data.records.find(isOpen);
+  if (active) return page(`<span class="mark">${icon('check')}</span>`, 'Kamu hadir!', 'Setelah pulang, ambil bintang');
+  const waiting = waitingStars().length;
+  if (waiting) {
+    return page(`<button type="button" class="star-big" data-do="claim" tabindex="-1" aria-hidden="true">${icon('star')}</button>`, 'Tugas selesai!', '',
+      `<button type="button" class="big" data-do="claim" data-key="claim"${data.claiming ? ' disabled' : ''}>Ambil ${waiting > 1 ? `${waiting} ` : ''}bintang</button>`);
+  }
+  const session = data.duty && findSession(data.duty.mass_session);
+  if (!session) return page(LOGO, 'Belum ada tugas');
+  const { day } = data.duty;
+  const when = day === dayKey() ? 'hari ini' : `${esc(weekdayName(day))}, ${esc(shortDate(day))}`;
+  return page(churchPhoto(session.site), `Kamu tugas ${when}`, `Jam ${clock(session.time)} di ${esc(session.site)}`);
+}
+
+/** One drawn star per earned star, so the picture and the number always agree. */
+function stars() {
+  const { points } = data;
+  const drawn = Array.from({ length: Math.max(points, 1) }, () => `<li>${icon('star')}</li>`).join('');
+  return `<div class="picture close-by"><ol class="stars ${points ? '' : 'none'} ${points > 9 ? 'many' : ''}" aria-hidden="true">${drawn}</ol></div>
+    <div class="say"><h1>${points ? `${points} bintang` : 'Belum ada bintang'}</h1></div>`;
+}
+
+export function childScreen(tab, meScreen) {
+  const body = tab === 'stars' ? stars() : tab === 'me' ? meScreen : home();
+  return `<main class="screen one" data-screen="${tab}">${body}</main>${tabBar(TABS, tab)}`;
+}
+
+/** Takes every waiting star, so a child never loses one by opening the app late. */
+export async function claimStars(user, render) {
+  if (data.claiming) return;
+  data = { ...data, claiming: true };
+  render();
+  let earned = 0;
+  try {
+    for (const record of waitingStars()) {
+      const reply = await api('claim_service_point', { body: { attendance_id: record.id } });
+      earned += 1;
+      data = { ...data, points: Number(reply.points) || data.points + 1, claimed: new Set([...data.claimed, record.id]) };
+    }
+  } catch (error) {
+    toast(errorText(error), { error: true });
+  }
+  data = { ...data, claiming: false };
+  render();
+  if (earned) party(earned, user);
+}
+
+function party(earned, user) {
+  const root = document.getElementById('party');
+  root.innerHTML = `<dialog class="party" aria-label="Bintang baru"><div class="screen one"><div class="picture"><span class="burst" aria-hidden="true">${confetti()}</span><span class="star-big">${icon('star')}</span></div>
+    <div class="say"><h1>+${earned} bintang</h1><p>Terima kasih, ${esc(firstName(user.display_name))}!</p><button type="button" class="big" data-do="end-party">Lanjut</button></div></div></dialog>`;
+  const dialog = root.firstElementChild;
+  dialog.addEventListener('close', () => { root.innerHTML = ''; });
+  dialog.showModal();
+}

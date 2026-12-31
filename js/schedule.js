@@ -1,0 +1,103 @@
+// Parish Mass schedule and group rota. All days are Asia/Jakarta (WIB).
+const YAKOBUS = 'St Yakobus';
+const PEGANGSAAN = 'Pegangsaan Dua';
+
+// Session ids are stored in attendance rows: never rename them.
+const SCHEDULE = {
+  weekday: [{ id: 'weekday_1830_yakobus', time: '18:30', site: YAKOBUS }],
+  saturday: [{ id: 'sat_1700_yakobus', time: '17:00', site: YAKOBUS }],
+  sunday: [
+    { id: 'sun_0730_p2', time: '07:30', site: PEGANGSAAN },
+    { id: 'sun_0800_yakobus', time: '08:00', site: YAKOBUS },
+    { id: 'sun_1030_p2', time: '10:30', site: PEGANGSAAN },
+    { id: 'sun_1100_yakobus', time: '11:00', site: YAKOBUS },
+    { id: 'sun_1700_yakobus', time: '17:00', site: YAKOBUS },
+  ],
+};
+const ALL_SESSIONS = Object.values(SCHEDULE).flat();
+
+export const GROUPS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+const OPEN_BEFORE_MS = 60 * 60 * 1000;
+
+export const dayKey = (date = new Date()) =>
+  new Date(date.getTime() + WIB_OFFSET_MS).toISOString().slice(0, 10);
+
+const weekdayOf = (day) => new Date(`${day}T12:00:00+07:00`).getUTCDay();
+
+export function sessionsFor(day) {
+  const weekday = weekdayOf(day);
+  if (weekday === 0) return SCHEDULE.sunday;
+  if (weekday === 6) return SCHEDULE.saturday;
+  return SCHEDULE.weekday;
+}
+
+export const findSession = (id) => ALL_SESSIONS.find((session) => session.id === id) || null;
+
+export const sessionStart = (day, session) => Date.parse(`${day}T${session.time}:00+07:00`);
+
+/** The Mass a coordinator most likely means now: the latest one that opens within the hour. */
+export function currentSession(day, now = Date.now()) {
+  const sessions = sessionsFor(day);
+  const open = sessions.filter((session) => sessionStart(day, session) - OPEN_BEFORE_MS <= now);
+  return open[open.length - 1] || sessions[0];
+}
+
+function seededRandom(seed) {
+  let value = seed | 0;
+  return () => {
+    value = (value + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(value ^ (value >>> 15), value | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffled(list, random) {
+  const copy = [...list];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// The whole month is always built first and past days are dropped by the caller.
+// Dropping them before the shuffle made every future group change from day to day.
+function monthRota(year, month) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const slots = Array.from({ length: lastDay }, (_, i) => `${year}-${pad(month + 1)}-${pad(i + 1)}`)
+    .filter((day) => [0, 6].includes(weekdayOf(day)))
+    .flatMap((day) => sessionsFor(day).map((session) => ({ day, session })));
+  const random = seededRandom(year * 100 + month + 1);
+  const mixedSlots = shuffled(slots, random);
+  const groups = shuffled(mixedSlots.map((_, i) => GROUPS[i % GROUPS.length]), random);
+  return mixedSlots.map((slot, i) => ({ ...slot, group: groups[i] }));
+}
+
+export const slotKey = (day, sessionId) => `${day}|${sessionId}`;
+
+/** Weekend rota for this month and next, soonest first, with coordinator edits applied. */
+export function upcomingRota(overrides = {}, now = new Date()) {
+  const today = dayKey(now);
+  const [year, month] = today.split('-').map(Number);
+  const next = month === 12 ? [year + 1, 0] : [year, month];
+  return [...monthRota(year, month - 1), ...monthRota(...next)]
+    .filter((slot) => slot.day >= today)
+    .map((slot) => ({ ...slot, group: overrides[slotKey(slot.day, slot.session.id)] || slot.group }))
+    .sort((a, b) => sessionStart(a.day, a.session) - sessionStart(b.day, b.session));
+}
+
+export function groupFor(day, sessionId, overrides = {}) {
+  const slot = upcomingRota(overrides).find((s) => s.day === day && s.session.id === sessionId);
+  return slot ? slot.group : '';
+}
+
+/** Next Mass for a group that has not ended yet (a Mass counts as running for two hours). */
+export function nextDuty(group, overrides = {}, now = Date.now()) {
+  if (!group) return null;
+  const twoHours = 2 * 60 * 60 * 1000;
+  return upcomingRota(overrides, new Date(now))
+    .find((slot) => slot.group === group && sessionStart(slot.day, slot.session) + twoHours > now) || null;
+}

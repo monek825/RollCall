@@ -1,3 +1,19 @@
+# RollCall Misdinar
+
+`index.html`, `app.css`, `js/`, `img/` and `fonts/` are the whole app: static files, no build step.
+
+```sh
+python3 -m http.server 8831 --bind 127.0.0.1
+```
+
+Open http://127.0.0.1:8831 . On this computer the app uses sample data saved in the browser. Child: `siti`, coordinator: `kakak`, password `contoh123`. The sample also runs on `*.github.io`, `*.vercel.app` and with `?demo=1`: there, every phone keeps its own data and nothing is shared. Everywhere else the app calls `/functions/v1/app`.
+
+Tests: `node --test test/*.mjs`
+
+Before going live, read `API-CHANGES.md`. Design sources: `design/reference-map.md`.
+
+The text below describes the earlier version. Its attendance and database rules still apply; its screens, `npm` commands and sample logins do not.
+
 # RollCall - Acolyte Attendance
 
 `index.html` is the whole site: a single self-contained page (no framework, no build step for the UI) that talks to the attendance Function in `functions/`. Supervisors punch acolytes in and out and read the day's ledger; acolytes see only their own record. The page is served as static files from `dist/`.
