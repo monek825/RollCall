@@ -1,4 +1,4 @@
-// The coordinator's camera: one child after another until "Selesai".
+// The camera of a coordinator or PIC: one child after another until "Selesai".
 import { esc } from './text.js';
 import { icon } from './art.js';
 import { avatar } from './ui.js';
@@ -12,8 +12,8 @@ const CAMERA_WORDS = {
   NotReadableError: 'Kamera sedang dipakai aplikasi lain.',
 };
 
-/** onCode(text) answers { ok, person, message }. */
-export function openScanner(place, onCode) {
+/** onCode(text) answers { ok, person, message }. noCamera says what to do instead. */
+export function openScanner(place, onCode, noCamera = 'Tekan nama anak saja.') {
   const dialog = document.createElement('dialog');
   dialog.className = 'scanner';
   dialog.setAttribute('aria-label', 'Scan QR');
@@ -75,7 +75,7 @@ export function openScanner(place, onCode) {
       video.srcObject = stream;
       await video.play();
     } catch (error) {
-      if (mine === run) show(`<h1>Kamera tidak bisa dibuka</h1><p>${CAMERA_WORDS[error.name] || 'Tekan nama anak saja.'}</p>`, 'bad');
+      if (mine === run) show(`<h1>Kamera tidak bisa dibuka</h1><p>${CAMERA_WORDS[error.name] || noCamera}</p>`, 'bad');
       return;
     }
     while (mine === run) {

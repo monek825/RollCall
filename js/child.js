@@ -55,7 +55,7 @@ const here = (name) => page(`<span class="mark">${icon('check')}</span>`, `Kamu 
 
 function myQr(name) {
   if (data.records.some(isOpen)) return here(name);
-  return page(`<span class="qr-card"><img class="qr" src="${qr}" width="300" height="300" alt="QR kamu"></span>`, 'Tunjukkan ke pengurus');
+  return page(`<span class="qr-card"><img class="qr" src="${qr}" width="300" height="300" alt="QR kamu"></span>`, 'Tunjukkan ke pengurus atau PIC');
 }
 
 function home(name, user) {

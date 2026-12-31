@@ -5,6 +5,7 @@ import { LEVELS, matchRoster, sameName } from './people.js';
 import { groupOn } from './maker.js';
 import { SAMPLE_KIDS, SAMPLE_LEVELS, sampleCrowd, sampleStaff } from './demo-sample.js';
 import { importPeople, quarterActions, startTerms } from './demo-quarter.js';
+import { picActions } from './demo-pic.js';
 
 const KEY = 'rollcall.demo-v7';
 const isServer = (user) => user.role !== 'supervisor';
@@ -176,33 +177,7 @@ const KID_ACTIONS = {
   },
 };
 
-/** A PIC is a child who also looks after one group: sees it and says thank you, changes nothing. */
-const PIC_ACTIONS = {
-  my_group(db, body, params, user) {
-    const day = dayKey();
-    return {
-      duty: dutyReply(nextDuty(groupOn(db.terms, user), db.overrides)),
-      members: db.users.filter((u) => isServer(u) && user.group_code && u.group_code === user.group_code).map((u) => {
-        const done = finished(db, u.id);
-        return {
-          id: u.id, display_name: u.display_name, profile_photo: u.profile_photo, count: done.length, last_day: done[0]?.day || '',
-          is_here: db.attendance.some((r) => r.participant_id === u.id && r.day === day && !isMistake(r)),
-          can_thank: !!done[0] && u.id !== user.id && !db.thanks.some((t) => t.attendance_id === done[0].id),
-        };
-      }),
-    };
-  },
-  thank(db, body, params, user) {
-    const child = db.users.find((u) => u.id === body.participant_id);
-    need(user.group_code && child?.group_code === user.group_code && child.id !== user.id, 'forbidden');
-    const [last] = finished(db, child.id);
-    need(last, 'request_failed');
-    if (!db.thanks.some((t) => t.attendance_id === last.id)) {
-      save({ ...db, thanks: [...db.thanks, { attendance_id: last.id, participant_id: child.id, from_name: user.display_name, seen: false }] });
-    }
-    return { ok: true };
-  },
-};
+const PIC_ACTIONS = picActions({ save, need, id, finished, dutyReply });
 
 const COORDINATOR_ACTIONS = {
   ...quarterActions({ save, need }),

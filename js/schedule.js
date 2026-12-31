@@ -106,12 +106,13 @@ export function upcomingRota(overrides = {}, now = new Date()) {
     .sort((a, b) => sessionStart(a.day, a.session) - sessionStart(b.day, b.session));
 }
 
+/** The letters on duty at a usual Mass or at practice, on any day. Empty when it is not filled in. */
+export const lettersAt = (day, session, overrides = {}) => (isPractice(session.id) ? practiceGroups(day, overrides) : groupAt(day, session, overrides));
+
 /** Is this child expected here? By group for a usual Mass or practice, by name for a Misa besar. */
 export function expects(day, session, overrides = {}) {
   if (session.participant_ids) return (kid) => session.participant_ids.includes(kid.id);
-  const groups = isPractice(session.id)
-    ? practiceGroups(day, overrides)
-    : upcomingRota(overrides).find((slot) => slot.day === day && slot.session.id === session.id)?.group || '';
+  const groups = lettersAt(day, session, overrides);
   return (kid) => !!kid.group_code && groups.includes(kid.group_code);
 }
 

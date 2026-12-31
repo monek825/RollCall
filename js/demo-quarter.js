@@ -17,7 +17,7 @@ export function startTerms(db) {
     const role = term.pics.includes(user.id) && user.username ? 'pic' : 'participant';
     return { ...user, group_code: member.group_code, role };
   });
-  return { ...db, users: due.reduce(start, db.users), terms: db.terms.filter((term) => !due.includes(term)) };
+  return { ...db, groups_since: due.at(-1).from, users: due.reduce(start, db.users), terms: db.terms.filter((term) => !due.includes(term)) };
 }
 
 /** Everybody in one list becomes one family; a list of one child stands alone and is not asked about again. */

@@ -294,3 +294,8 @@ textarea { font: inherit; width: 100%; padding: 14px 16px; border: 1.5px solid #
 @keyframes fly { from { transform: none; } 70% { opacity: 1; } to { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; } }
+
+/* The PIC's page: who came */
+.slot.came b { min-width: 0; padding-right: 8px; font-size: 1.0625rem; white-space: nowrap; }
+.came-list { width: 100%; max-height: min(420px, 52dvh); overflow-y: auto; text-align: left; }
+.came-list .duties { max-height: none; margin: 8px 0 18px; }

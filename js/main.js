@@ -4,7 +4,7 @@ import { errorText, esc, toUsername } from './text.js';
 import { icon } from './art.js';
 import { avatar, closeSheet, hideToast, openSheet, showTabs, toast } from './ui.js';
 import { childScreen, claimStars, drawQr, loadChild, myTitle, resetChild, tabsFor, thanksSeen } from './child.js';
-import { friendSheet, thank } from './pic.js';
+import { picActions } from './pic.js';
 import { createAccount } from './people.js';
 import { GROUPS } from './schedule.js';
 import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorInputs, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup, saveLevel, addGroupOfficers } from './coordinator.js';
@@ -177,8 +177,7 @@ const actions = {
   refresh,
   claim: () => claimStars(state.user, render),
   'thanks-seen': () => thanksSeen(render),
-  friend: ({ id }) => friendSheet(id),
-  thank: ({ id }) => thank(id),
+  ...picActions(render),
   gate: ({ id }) => showGate(!!id),
   'end-party': () => document.querySelector('#party dialog').close(),
   'close-sheet': closeSheet,
