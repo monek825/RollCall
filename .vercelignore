@@ -1,5 +1,12 @@
 *.zip
+*.md
 .claude
 design
 test
-PROVENANCE.md
+cahaya.css
+design-tokens.css
+components.json
+package*.json
+postcss.config.mjs
+tsconfig.json
+vite.config.ts
