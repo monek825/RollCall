@@ -14,12 +14,12 @@ test('reads a pasted list', () => {
 
 test('finds a child on the list by part of the name', () => {
   const users = [
-    { display_name: 'Maria Angel Lie', group_code: 'L' }, { display_name: 'Maria Angelina Putri', group_code: 'L' },
-    { display_name: 'Maria', group_code: 'A' }, { display_name: 'Maria Taken', group_code: 'A', username: 'maria' },
+    { display_name: 'Contoh Intan Sari', group_code: 'L' }, { display_name: 'Contoh Intania Dewi', group_code: 'L' },
+    { display_name: 'Contoh', group_code: 'A' }, { display_name: 'Contoh Punya', group_code: 'A', username: 'contoh' },
   ];
-  assert.equal(matchRoster(users, 'maria angel', 'L').length, 1);
-  assert.equal(matchRoster(users, 'Maria', 'L').length, 2);
-  assert.equal(matchRoster(users, 'Maria', 'A').length, 1);
+  assert.equal(matchRoster(users, 'contoh intan', 'L').length, 1);
+  assert.equal(matchRoster(users, 'Contoh', 'L').length, 2);
+  assert.equal(matchRoster(users, 'Contoh', 'A').length, 1);
   assert.equal(matchRoster(users, 'Budi', 'L').length, 0);
   assert.equal(matchRoster(users, '  ', 'L').length, 0);
 });

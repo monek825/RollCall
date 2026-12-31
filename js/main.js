@@ -126,25 +126,33 @@ async function login(name, password) {
   }
 }
 
+/** The message stands under the field that needs fixing, never on top of it. */
+function showProblem(form, field, message) {
+  form.querySelector('.error')?.remove();
+  form.elements[field].closest('label').insertAdjacentHTML('afterend', `<p class="error" role="alert">${esc(message)}</p>`);
+  form.elements[field].focus();
+}
+
 /** A child makes their own account. It is always a child's account: a coordinator makes somebody PIC. */
 async function join(form) {
   const name = form.elements.name.value.trim().replace(/\s+/g, ' ');
   const group = form.elements.group.value;
   const password = form.elements.password.value;
-  const problem = (!toUsername(name) && 'Isi nama dulu.') || (!group && 'Pilih kelompok dulu.') || (password.length < MIN_PASSWORD && errorText({ code: 'invalid_password' }));
-  if (problem) { toast(problem, { error: true }); return; }
+  if (!toUsername(name)) { showProblem(form, 'name', 'Isi nama dulu.'); return; }
+  if (!group) { showProblem(form, 'group', 'Pilih kelompok dulu.'); return; }
+  if (password.length < MIN_PASSWORD) { showProblem(form, 'password', errorText({ code: 'invalid_password' })); return; }
   const button = form.querySelector('.big');
   button.disabled = true;
   try {
     const { token, user } = await createAccount({ name, group, password });
-    hideToast();
     setToken(token);
     await enter(user);
     openSheet('Akun jadi', `<h2>Akunmu jadi!</h2><dl class="login-card"><div><dt>Nama masuk</dt><dd>${esc(user.username)}</dd></div></dl>
       <p class="hint">Ingat nama ini dan sandimu</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
   } catch (error) {
     button.disabled = false;
-    toast(errorText(error), { error: true });
+    if (error.code === 'name_not_unique') showProblem(form, 'name', errorText(error));
+    else toast(errorText(error), { error: true });
   }
 }
 

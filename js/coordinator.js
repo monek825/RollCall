@@ -261,7 +261,7 @@ function rota() {
   const slots = upcomingRota(data.overrides);
   const shown = slots.slice(0, data.rotaCount);
   const days = [...new Set(shown.map((slot) => slot.day))];
-  return `${head('Siapa tugas?', `Kelompok ${GROUPS[0]} sampai ${GROUPS.at(-1)}`)}<div class="pad">${days.map((day) => `<h2>${esc(weekdayName(day))}, ${esc(shortDate(day))}</h2>
+  return `${head('Siapa tugas?', '')}<div class="pad">${days.map((day) => `<h2>${esc(weekdayName(day))}, ${esc(shortDate(day))}</h2>
     <div class="slots">${shown.filter((slot) => slot.day === day).map((slot) => `<button type="button" class="slot" data-do="slot" data-day="${day}" data-id="${slot.session.id}" data-key="slot-${day}-${slot.session.id}">
       <b>${clock(slot.session.time)}</b><span>${esc(slot.session.site)}</span><i class="letter${slot.group ? '' : ' unset'}">${slot.group ? `<span class="sr">Kelompok </span>${slot.group}` : '<span class="sr">Belum diisi</span>?'}</i></button>`).join('')}${practiceRow(day)}</div>`).join('')}
     ${slots.length > shown.length ? '<button type="button" class="big quiet" data-do="more-rota">Lagi</button>' : ''}</div>`;
@@ -296,8 +296,8 @@ function stats() {
   const items = (data.stats || []).filter((item) => kidById(item.participant_id));
   const rows = items.slice(0, data.statsCount).map((item) => {
     const kid = kidById(item.participant_id);
-    const text = [kid.group_code && `Kelompok ${esc(kid.group_code)}`, `terakhir ${esc(shortDate(item.last_day))}`].filter(Boolean).join(', ');
-    return `<li><button type="button" class="slot person" data-do="kid" data-id="${esc(kid.id)}" data-key="stat-${esc(kid.id)}">${avatar(kid)}<span><b>${esc(kid.display_name)}</b>${text}</span><strong>${item.count}<span class="sr"> kali</span></strong></button></li>`;
+    const text = kid.group_code ? `Kelompok ${esc(kid.group_code)}` : '';
+    return `<li><button type="button" class="slot person" data-do="duties" data-id="${esc(kid.id)}" data-key="stat-${esc(kid.id)}">${avatar(kid)}<span><b>${esc(kid.display_name)}</b>${text}</span><strong>${item.count}<span class="sr"> kali</span></strong></button></li>`;
   }).join('');
   return `${head('Paling aktif', '', '', picks)}<div class="pad">${rows ? `<ol class="slots">${rows}</ol>` : `<p class="hint">${data.stats ? 'Belum ada tugas' : 'Tidak bisa dimuat'}</p>`}
     ${items.length > data.statsCount ? '<button type="button" class="big quiet" data-do="more-stats">Lagi</button>' : ''}</div>`;
@@ -325,13 +325,13 @@ const dutyRow = (record) => {
   return `<li><b>${esc(weekdayName(record.day))}, ${esc(shortDate(record.day))}</b><span>${mass ? `${clock(mass.time)} ${esc(mass.site)}` : ''}</span></li>`;
 };
 
-/** Everything about one child: every duty served, the group, and what a coordinator can change. */
-async function kidSheet(id) {
+/** One child: every duty served and, under Anak, what a coordinator can change. */
+async function kidSheet(id, canEdit = true) {
   const kid = kidById(id);
   const isPic = kid.role === 'pic';
   const account = kid.username ? `<button type="button" class="big quiet" data-do="pic" data-id="${esc(id)}">${isPic ? 'Berhenti jadi PIC' : 'Jadikan PIC'}</button>
     <button type="button" class="big quiet" data-do="reset" data-id="${esc(id)}">Sandi baru</button>` : '';
-  const draw = (history) => openSheet(kid.display_name, `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>
+  const draw = (history) => openSheet(kid.display_name, !canEdit ? `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>${history}` : `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>
     <p class="hint">${kid.username ? `Nama masuk: ${esc(kid.username)}` : 'Belum buat akun'}${isPic ? '. PIC' : ''}</p>${history}
     ${groupSelect('kid-group', kid.group_code, 'Tanpa kelompok', `data-id="${esc(id)}"`)}${account}
     <button type="button" class="plain red" data-do="remove" data-id="${esc(id)}">Hapus anak</button>`);
@@ -451,6 +451,7 @@ export const coordinatorActions = {
   'set-slot': setSlot,
   'more-rota': () => update({ rotaCount: data.rotaCount + ROTA_STEP }),
   kid: ({ id }) => kidSheet(id),
+  duties: ({ id }) => kidSheet(id, false),
   period: ({ id }) => pickPeriod(id),
   'more-stats': () => update({ statsCount: data.statsCount + STATS_STEP }),
   pic: ({ id }) => togglePic(id),

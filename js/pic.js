@@ -23,7 +23,7 @@ export function picScreen(user, duty) {
   const mass = duty && findSession(duty.mass_session);
   const text = mass ? `Tugas ${esc(weekdayName(duty.day))} ${esc(shortDate(duty.day))}, ${clock(mass.time)} ${esc(mass.site)}` : '';
   const tiles = (members || []).map((kid) => `<button type="button" class="tile${kid.is_here ? ' in' : ''}" data-do="friend" data-id="${esc(kid.id)}" data-key="friend-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${kid.count ? `tugas ${kid.count} kali` : 'belum pernah tugas'}${kid.is_here ? ', hadir hari ini' : ''}">
-    <span class="face-wrap">${avatar(kid)}${kid.is_here ? `<span class="badge">${icon('check')}</span>` : ''}</span><b>${esc(shortName(kid, members))}</b>${kid.count ? `<small>${kid.count} kali</small>` : ''}</button>`).join('');
+    <span class="face-wrap">${avatar(kid)}${kid.is_here ? `<span class="badge">${icon('check')}</span>` : ''}</span><b>${esc(shortName(kid, members))}</b>${kid.is_here ? '<small>Hadir</small>' : kid.count ? `<small>${kid.count} kali</small>` : ''}</button>`).join('');
   const none = failed ? 'Tidak bisa dimuat' : members ? 'Belum ada teman' : 'Memuat';
   return `<main class="screen wide" data-screen="team">${head(user.group_code ? `Kelompok ${esc(user.group_code)}` : 'Teman', text)}
     <div class="pad">${tiles ? `<div class="grid">${tiles}</div>` : `<p class="hint">${none}</p>`}</div></main>`;

@@ -119,7 +119,7 @@ export async function claimStars(user, render) {
     for (const record of waitingStars()) {
       const reply = await api('claim_service_point', { body: { attendance_id: record.id } });
       earned += 1;
-      data = { ...data, points: Number(reply.points) || data.points + 1, claimed: new Set([...data.claimed, record.id]) };
+      data = { ...data, points: Number(reply.points) || data.points + 1, groupPoints: data.groupPoints + (reply.claimed && user.group_code ? 1 : 0), claimed: new Set([...data.claimed, record.id]) };
     }
   } catch (error) {
     toast(errorText(error), { error: true });
