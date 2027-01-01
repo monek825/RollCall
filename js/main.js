@@ -1,6 +1,6 @@
 import { api, hasToken, setToken, TOKEN_KEY } from './api.js';
 import { demoEnabled } from './demo.js';
-import { errorText, esc, firstName, toUsername } from './text.js';
+import { errorText, esc, firstName, plainLogin, toUsername } from './text.js';
 import { icon } from './art.js';
 import { avatar, closeSheet, hideToast, openSheet, showProblem, showTabs, toast } from './ui.js';
 import { childScreen, claimStars, drawQr, loadChild, myTitle, resetChild, tabsFor, thanksSeen } from './child.js';
@@ -28,7 +28,7 @@ const canJoin = () => demoEnabled() || invite.has('daftar');
 const startScreen = () => `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt=""></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
     <div id="gate"><form data-form="start" novalidate><h1>Akun pengurus pertama</h1>
     <label>Nama masuk<input name="name" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
-    ${passwordField('Buat sandi, minimal 10 huruf', 'new-password')}<button class="big">Buat akun</button></form></div></main>`;
+    ${passwordField(`Buat sandi, minimal ${MIN_PASSWORD} huruf atau angka`, 'new-password')}<button class="big">Buat akun</button></form></div></main>`;
 
 const offlineScreen = () => '<main class="screen one"><div class="picture"><img class="logo" src="./img/logo-misdinar.png" width="660" height="536" alt="Misdinar Santo Rafael"></div><div class="say"><h1>Tidak bisa dimuat</h1><p>Cek internetmu</p><button type="button" class="big" data-do="restart">Coba lagi</button></div></main>';
 
@@ -37,21 +37,21 @@ function loginScreen() {
   if (invite.has('mulai')) return startScreen();
   const demo = demoEnabled() ? '<div class="demo"><button type="button" class="plain" data-do="demo" data-id="siti">Contoh Siti</button><button type="button" class="plain" data-do="demo" data-id="pic">Contoh PIC</button><button type="button" class="plain" data-do="demo" data-id="pengurus">Contoh Pengurus</button></div>' : '';
   return `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt="" fetchpriority="high"></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
-    <div class="switch" role="group" aria-label="Masuk atau buat akun">${[['', 'Masuk'], ['join', 'Buat akun']].map(([key, label]) => (
-    `<button type="button" data-do="gate" data-id="${key}" data-key="gate-${key}" aria-pressed="${state.joining === !!key}"><span>${label}</span></button>`)).join('')}</div>
+    ${canJoin() ? `<div class="switch" role="group" aria-label="Masuk atau buat akun">${[['', 'Masuk'], ['join', 'Buat akun']].map(([key, label]) => (
+    `<button type="button" data-do="gate" data-id="${key}" data-key="gate-${key}" aria-pressed="${state.joining === !!key}"><span>${label}</span></button>`)).join('')}</div>` : ''}
     <div id="gate">${gateForm()}</div>${demo}</main>`;
 }
 
 const gateError = () => (state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : '');
 const passwordField = (label, autocomplete) => `<label>${label}<span class="secret"><input name="password" type="password" autocomplete="${autocomplete}" autocapitalize="none" spellcheck="false"><button type="button" data-do="peek" aria-label="Lihat sandi">${icon('eye')}</button></span></label>`;
 const gateForm = () => (state.joining ? joinForm() : loginForm());
-const joinForm = () => (!canJoin() ? `<p class="hint">${errorText({ code: 'join_code_wrong' })}</p>` : `<form data-form="join" novalidate>${gateError()}
+const joinForm = () => `<form data-form="join" novalidate>${gateError()}
     <label>Nama lengkap<input name="name" maxlength="64" autocomplete="name" autocapitalize="words" spellcheck="false" value="${esc(state.name)}"></label>
     <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label>
     ${passwordField(`Buat sandi, minimal ${MIN_PASSWORD} huruf atau angka`, 'new-password')}
-    <button class="big">Buat akun</button></form>`);
+    <button class="big">Buat akun</button></form>`;
 const loginForm = () => `<form data-form="login" novalidate>
-    <label>Nama masuk<input name="name" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(state.name)}"></label>
+    <label>Nama lengkap<input name="name" maxlength="64" autocomplete="username" autocapitalize="words" spellcheck="false" value="${esc(state.name)}"></label>
     ${passwordField('Sandi', 'current-password')}${gateError()}
     <button class="big"${state.sending ? ' disabled' : ''}>Masuk</button>
     <button type="button" class="plain" data-do="forgot">Lupa sandi?</button></form>`;
@@ -63,12 +63,12 @@ function showGate(joining) {
   document.getElementById('gate').innerHTML = gateForm();
 }
 
-const meText = (user) => [`Nama masuk: ${esc(user.username)}`, isCoordinator() ? '' : myTitle(), user.group_code && `${user.role === 'pic' ? 'PIC kelompok' : 'Kelompok'} <i class="letter" data-g="${esc(user.group_code)}">${esc(user.group_code)}</i>`].filter(Boolean).join('<br>');
+const meText = (user) => [`Nama masuk: ${esc(plainLogin(user.username))}`, isCoordinator() ? '' : myTitle(), user.group_code && `${user.role === 'pic' ? 'PIC kelompok' : 'Kelompok'} <i class="letter" data-g="${esc(user.group_code)}">${esc(user.group_code)}</i>`].filter(Boolean).join('<br>');
 
 function meScreen() {
   const { user } = state;
   return `<div class="deep banner"></div><label class="photo">${avatar(user, 'xxl')}<span class="round">${icon('camera')}</span><input type="file" accept="image/png,image/jpeg,image/webp" data-input="photo" aria-label="Ganti foto"></label>
-    <div class="say"><h1>${esc(user.display_name)}</h1>${meText(user) ? `<p>${meText(user)}</p>` : ''}<button type="button" class="big quiet" data-do="password" data-id="${isCoordinator() ? 10 : MIN_PASSWORD}">Ganti sandi</button><button type="button" class="big quiet" data-do="logout">Keluar</button></div>
+    <div class="say"><h1>${esc(user.display_name)}</h1>${meText(user) ? `<p>${meText(user)}</p>` : ''}<button type="button" class="big quiet" data-do="password">Ganti sandi</button><button type="button" class="big quiet" data-do="logout">Keluar</button></div>
     <img class="parish" src="./img/logo-paroki.webp" width="466" height="406" alt="Paroki Kelapa Gading">`;
 }
 
@@ -179,28 +179,18 @@ function signOut() {
   render();
 }
 
-/** Children type their whole name, but the login name is mostly the first one: that is tried as well. */
-async function loginAs(name, password) {
-  const names = [...new Set([toUsername(name), toUsername(firstName(name)).padEnd(3, '0')])];
-  for (const [i, username] of names.entries()) {
-    try {
-      return await api('login', { body: { username, password } });
-    } catch (error) {
-      if (error.code !== 'invalid_credentials' || i === names.length - 1) throw error;
-    }
-  }
-  return null;
-}
 async function login(name, password) {
   if (state.sending) return;
   if (!name || !password) { state = { ...state, name, error: name ? 'Isi sandi dulu.' : 'Isi nama dulu.' }; render(); return; }
   state = { ...state, name, error: '', sending: true };
   app.querySelector('.login .big').disabled = true;
   try {
-    const reply = await loginAs(name, password);
+    const reply = await api('login', { body: { username: name, password } });
     setToken(reply.token);
     const { user } = await api('me').catch(() => reply);
     await enter(user);
+    // The birthday of a ready account is easy to guess, and a pengurus sees every child.
+    if (user.role === 'supervisor' && /^\d{6}$/.test(password)) loginActions.password();
   } catch (error) {
     state = { ...state, sending: false, error: errorText(error) };
     render();
@@ -244,12 +234,12 @@ async function join(form) {
     setToken(token);
     forgetInvite();
     await enter(user);
-    openSheet('Akun jadi', `<h2>Akunmu jadi!</h2><dl class="login-card"><div><dt>Nama masuk</dt><dd>${esc(user.username)}</dd></div></dl>
+    openSheet('Akun jadi', `<h2>Akunmu jadi!</h2><dl class="login-card"><div><dt>Nama masuk</dt><dd>${esc(plainLogin(user.username))}</dd></div></dl>
       <p class="hint">Ingat nama ini dan sandimu</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
   } catch (error) {
     button.disabled = false;
     const isOldLink = error.code === 'join_code_wrong';
-    const field = { name_not_unique: 'name', has_account: 'name', easy_password: 'password', join_code_wrong: 'password' }[error.code];
+    const field = { name_not_unique: 'name', has_account: 'name', join_code_wrong: 'password' }[error.code];
     if (field) showProblem(form, field, errorText(isOldLink ? { code: 'join_code_old' } : error));
     else toast(errorText(error), { error: true });
   }

@@ -2,14 +2,13 @@
 // so what people try in the sample is what the server does. A handler gets the whole data and saves a changed copy.
 import { dayKey, findSession, groupOn, isPractice, nextDuty, nextPractice, sessionsFor, SITES, slotKey, useSpecials } from './schedule.js';
 import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
-import { LEVELS, hasAccount, matchRoster, sameName } from './people.js';
-import { firstName, toUsername } from './text.js';
+import { LEVELS, hasAccount, matchRoster, sameName, whoLogsIn } from './people.js';
+import { toUsername } from './text.js';
 import { cleanBody, cleanParams } from './shapes.js';
 import { importPeople, quarterActions, startTerms } from './actions-quarter.js';
 import { picActions } from './actions-pic.js';
 
 const MIN_PASSWORD = 6;
-const MIN_STAFF_PASSWORD = 10;
 const PAGE = 200;
 const isServer = (user) => user.role !== 'supervisor';
 const id = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
@@ -23,22 +22,12 @@ export const need = (ok, code) => { if (!ok) throw new ActionError(code); };
 /** Without level and family: only the pengurus list sends them. */
 export const publicUser = ({ password, level, family, staff_id, ...user }) => user;
 
-// What people try first on a pengurus account, without the digits.
-const EASY = new Set(['', 'password', 'passwordku', 'sandi', 'sandiku', 'rahasia', 'misdinar', 'rafael', 'santorafael', 'yakobus', 'gereja', 'indonesia', 'jakarta', 'sayang', 'qwerty', 'qwertyui', 'qwertyuiop', 'asdfghjkl', 'abcdefgh', 'abc', 'iloveyou', 'yesus', 'tuhanyesus']);
-const isEasy = (password, username) => {
-  const letters = password.toLowerCase().replace(/[^a-z]/g, '');
-  return EASY.has(letters) || letters === String(username || '').replace(/[^a-z]/g, '') || /^(.)\1*$/.test(password);
-};
-/** A child picks any 6 characters, a birthday too. A pengurus sees every child, so a pengurus needs a better password. */
-export const needPassword = (role, password, username = '') => {
-  if (role !== 'supervisor') { need(password.length >= MIN_PASSWORD, 'invalid_password'); return; }
-  need(password.length >= MIN_STAFF_PASSWORD && /\D/.test(password), 'weak_password');
-  need(!isEasy(password, username), 'easy_password');
-};
+/** One rule for everybody, as Bray wants it: a birthday is fine. */
+export const needPassword = (password) => need(password.length >= MIN_PASSWORD, 'invalid_password');
 
 /** A login name nobody has yet: "budi", then "budi2". */
-export function freeUsername(db, name) {
-  const base = toUsername(firstName(name)).slice(0, 28).padEnd(3, '0');
+export function freeUsername(db, text) {
+  const base = toUsername(text).slice(0, 28).padEnd(3, '0');
   const taken = new Set(db.users.map((user) => user.username));
   for (let n = 1; ; n += 1) if (!taken.has(n > 1 ? `${base}${n}` : base)) return n > 1 ? `${base}${n}` : base;
 }
@@ -78,7 +67,7 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
 
   const OPEN_ACTIONS = {
     login(db, body) {
-      const user = db.users.find((u) => u.username === body.username);
+      const user = whoLogsIn(db.users, body.username);
       // One answer for a wrong name and a wrong password, so nobody can find out who has an account.
       need(passwords.matches(user, body.password), 'invalid_credentials');
       return { user: publicUser(user) };
@@ -89,7 +78,7 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       need(isStaff || (db.join_code ? passwords.isSame(body.code, db.join_code) : isSample), 'join_code_wrong');
       need(/^[a-z0-9_]{3,32}$/.test(body.username), 'invalid_username');
       need(!db.users.some((u) => u.username === body.username), 'username_taken');
-      needPassword('participant', body.password, body.username);
+      needPassword(body.password);
       need(sameName(body.display_name), 'invalid_display_name');
       // A child on the pasted list takes over that entry, so earlier attendance stays theirs. The role never comes from here.
       const listed = matchRoster(db.users, body.display_name, body.group_code || '');
@@ -115,7 +104,7 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
     },
     change_password(db, body, params, user) {
       // The cheap check first: comparing a password is slow on purpose.
-      needPassword(user.role, body.password, user.username);
+      needPassword(body.password);
       need(passwords.matches(user, body.old_password), 'incorrect_password');
       setPassword(db, user.id, body.password);
       return { ok: true };
@@ -261,7 +250,7 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
     },
     reset_password(db, body) {
       need(db.users.some((u) => u.id === body.participant_id && isServer(u) && u.username), 'request_failed');
-      needPassword('participant', body.password);
+      needPassword(body.password);
       setPassword(db, body.participant_id, body.password);
       return { ok: true };
     },

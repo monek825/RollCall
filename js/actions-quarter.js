@@ -2,6 +2,7 @@
 import { dayKey, findSession, GROUPS, slotKey } from './schedule.js';
 import { GUARDS } from './maker.js';
 import { sameName } from './people.js';
+import { firstName } from './text.js';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const isGroup = (letter) => GROUPS.includes(letter);
@@ -43,6 +44,9 @@ export function importPeople(db, { staff = [], families = [] }) {
 const staffList = (db) => db.staff.map((person) => ({ ...person, username: db.users.find((user) => user.staff_id === person.id)?.username || '' }));
 
 export function quarterActions({ save, need, passwords, needPassword, freeUsername }) {
+  const staffUser = (db, person, password, account) => ({
+    ...(account || { id: newId('staff_user'), username: freeUsername(db, firstName(person.name)), role: 'supervisor', staff_id: person.id }), display_name: person.name, password: passwords.hash(password),
+  });
   return {
     quarter_plan: (db) => ({ terms: db.terms, staff: staffList(db), duty: db.duty, absences: db.absences }),
     save_groups(db, body) {
@@ -104,13 +108,35 @@ export function quarterActions({ save, need, passwords, needPassword, freeUserna
       const person = db.staff.find((one) => one.id === body.id);
       need(person, 'request_failed');
       const account = db.users.find((user) => user.staff_id === person.id);
-      needPassword('supervisor', body.password, account?.username);
+      needPassword(body.password);
       // Your own password asks for the old one: that is change_password.
       need(!account || account.id !== caller.id, 'own_account');
-      const user = { ...(account || { id: newId('staff_user'), username: freeUsername(db, person.name), role: 'supervisor', staff_id: person.id }), display_name: person.name, password: passwords.hash(body.password) };
+      const user = staffUser(db, person, body.password, account);
       const next = { ...db, users: [...db.users.filter((one) => one.id !== user.id), user] };
       save(next);
       return { username: user.username, staff: staffList(next) };
+    },
+    /**
+     * Ready accounts for people who are on the list already, children and pengurus. Few at a time: a password is slow to store.
+     * Whoever has an account keeps it with its password, so the same list can be sent twice.
+     */
+    make_accounts(db, body) {
+      let next = db;
+      let made = 0;
+      const unknown = [];
+      for (const { name, password } of body.people) {
+        needPassword(password);
+        const isNamed = (one) => sameName(one) === sameName(name);
+        const child = next.users.find((user) => user.role !== 'supervisor' && isNamed(user.display_name));
+        const person = !child && next.staff.find((one) => isNamed(one.name));
+        if (!child && !person) { unknown.push(name); continue; }
+        if (child ? child.username : next.users.some((user) => user.staff_id === person.id)) continue;
+        const user = child ? { ...child, username: freeUsername(next, child.display_name), password: passwords.hash(password) } : staffUser(next, person, password);
+        next = { ...next, users: [...next.users.filter((one) => one.id !== user.id), user] };
+        made += 1;
+      }
+      if (made) save(next);
+      return { made, unknown };
     },
     remove_staff(db, body, params, caller) {
       need(caller.staff_id !== body.id, 'own_account');

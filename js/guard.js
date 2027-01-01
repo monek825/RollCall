@@ -3,7 +3,7 @@ import { api } from './api.js';
 import { easyPassword, loginCard } from './logins.js';
 import { GROUPS } from './schedule.js';
 import { GUARDS, makeDuty, standIn, weekendOf } from './maker.js';
-import { clock, errorText, esc, shortDate, weekdayName } from './text.js';
+import { clock, errorText, esc, plainLogin, shortDate, weekdayName } from './text.js';
 import { closeSheet, head, openSheet, toast } from './ui.js';
 import { icon } from './art.js';
 import { change, data, letterBadge, partChips, pickRow, plainSlots } from './book.js';
@@ -117,7 +117,7 @@ function editStaff(id) {
   openSheet('Pengurus', `<h2>${person ? esc(person.name) : 'Pengurus baru'}</h2><form data-form="staff" data-id="${esc(id)}" novalidate>
     <label>Nama<input name="name" maxlength="64" autocomplete="off" value="${esc(person?.name || '')}"></label>
     <label>Jaga kelompok<select name="group"><option value="">Tidak ada</option>${GROUPS.map((g) => `<option${g === person?.group_code ? ' selected' : ''}>${g}</option>`).join('')}</select></label>
-    <button class="big">Simpan</button></form>${person ? `<button type="button" class="big quiet" data-do="staff-account" data-id="${esc(id)}">${person.username ? 'Sandi baru' : 'Buat akun'}</button>${person.username ? `<p class="hint">Nama masuk: ${esc(person.username)}</p>` : ''}<button type="button" class="plain red" data-do="remove-staff" data-id="${esc(id)}">Hapus pengurus</button>` : ''}`);
+    <button class="big">Simpan</button></form>${person ? `<button type="button" class="big quiet" data-do="staff-account" data-id="${esc(id)}">${person.username ? 'Sandi baru' : 'Buat akun'}</button>${person.username ? `<p class="hint">Nama masuk: ${esc(plainLogin(person.username))}</p>` : ''}<button type="button" class="plain red" data-do="remove-staff" data-id="${esc(id)}">Hapus pengurus</button>` : ''}`);
 }
 async function saveStaff(form) {
   const name = form.elements.name.value.trim();

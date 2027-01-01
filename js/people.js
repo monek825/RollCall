@@ -1,16 +1,19 @@
 // Names: reading a pasted list and matching a child to that list.
 import { GROUPS } from './schedule.js';
+import { toUsername } from './text.js';
 
 /** For pengurus only: a child never sees this. PMB are the newest. An empty level is an ordinary misdinar. */
 export const LEVELS = [['senior', 'Senior'], ['', 'Misdinar'], ['pmb', 'PMB']];
 const MAX_NAME = 64;
 export const sameName = (name) => String(name || '').normalize('NFD').replace(/[^\p{L}\s]/gu, '').trim().toLowerCase().replace(/\s+/g, ' ');
 
+const ACCOUNT = /^(.+?)[\s,;:-]+(\d{6})$/;
 const LEVEL_MARK = /\s*\((senior|misdinar|pmb)\)$/i;
 const heading = (line) => {
   const letter = (line.match(/^(?:kelompok|kelompk|klp|kel)\b[\s.:-]*([a-z])\b/i) || line.match(/^([a-z])$/i))?.[1].toUpperCase();
   if (letter) return { kind: GROUPS.includes(letter) ? 'group' : '', group: letter };
   if (/^kakak[\s/-]*(ber)?adik$/i.test(line)) return { kind: 'family' };
+  if (/^akun$/i.test(line)) return { kind: 'account' };
   return /^pengurus$/i.test(line) ? { kind: 'staff' } : null;
 };
 /** The lines without what WhatsApp and Excel put around them: bullets, stars, numbers and invisible signs. */
@@ -21,8 +24,11 @@ const linesOf = (text) => String(text || '').split(/\r?\n/).map((line) => line.r
 export function listProblem(text) {
   const seen = new Map();
   let group = '';
+  let kind = '';
   for (const line of linesOf(text)) {
     const next = heading(line);
+    kind = next ? next.kind : kind;
+    if (!next && kind === 'account' && line && !line.startsWith('#') && !ACCOUNT.test(line)) return `Tulis nama, lalu 6 angka: ${line.slice(0, 40)}`;
     if (next?.kind === '') return `Kelompok ${next.group} tidak ada.`;
     if (!next && /^(kelompok|kel|klp|pengurus|kakak)\b/i.test(line)) return `Baris ini tidak jelas: ${line.slice(0, 40)}`;
     if (next) { group = next.group || ''; continue; }
@@ -37,11 +43,11 @@ export function listProblem(text) {
 
 /**
  * Reads a pasted list. "Kelompok A" is followed by one name per line, "Budi Santoso (PMB)" also gives the level.
- * "Kakak adik" is followed by "Budi Santoso + Siti Santoso", "Pengurus" by "Ayu (A)". Numbers in front and lines with # are skipped.
+ * "Kakak adik" is followed by "Budi Santoso + Siti Santoso", "Pengurus" by "Ayu (A)", "Akun" by "Budi Santoso 010215": the first password. Numbers in front and lines with # are skipped.
  */
 export function parseList(text) {
   let part = { kind: '' };
-  const list = { participants: [], families: [], staff: [] };
+  const list = { participants: [], families: [], staff: [], accounts: [] };
   for (const clean of linesOf(text)) {
     const next = heading(clean);
     if (next) { part = next; continue; }
@@ -52,6 +58,9 @@ export function parseList(text) {
     } else if (part.kind === 'staff') {
       const [, name, letter = ''] = clean.match(/^(.+?)(?:\s*\(([a-z])\))?$/i);
       if (name.length <= MAX_NAME) list.staff.push({ name, group_code: GROUPS.includes(letter.toUpperCase()) ? letter.toUpperCase() : '' });
+    } else if (part.kind === 'account') {
+      const [, name, password] = clean.match(ACCOUNT) || [];
+      if (name && name.length <= MAX_NAME) list.accounts.push({ name, password });
     } else if (part.kind === 'group') {
       const level = clean.match(LEVEL_MARK)?.[1].toLowerCase();
       const name = clean.replace(LEVEL_MARK, '');
@@ -59,6 +68,23 @@ export function parseList(text) {
     }
   }
   return list;
+}
+
+/**
+ * Whose account a typed name means: a login name, else the whole name, else the only one it can be.
+ * Two people with the same words mean nobody, so "Budi" alone is not enough when there are more.
+ */
+export function whoLogsIn(users, typed) {
+  const accounts = users.filter((user) => user.username);
+  const direct = accounts.find((user) => user.username === toUsername(typed));
+  if (direct) return direct;
+  const wordsOf = (name) => sameName(String(name || '').replace(/_/g, ' ')).split(' ').filter(Boolean);
+  const mine = wordsOf(typed);
+  if (!mine.length) return undefined;
+  const holds = (some, all) => some.length > 0 && some.every((word) => all.includes(word));
+  const ways = [(listed) => listed.join(' ') === mine.join(' '), (listed) => holds(mine, listed), (listed) => holds(listed, mine)];
+  const found = ways.map((way) => accounts.filter((user) => way(wordsOf(user.display_name)))).find((list) => list.length) || [];
+  return found.length === 1 ? found[0] : undefined;
 }
 
 /** The children who can be meant by a typed name: the same name, else one that holds all words of the other. With the wrong kelompok only the whole name counts. */

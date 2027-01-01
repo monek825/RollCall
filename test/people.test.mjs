@@ -2,18 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
-const { hasAccount, listProblem, matchRoster, parseList } = await import('../js/people.js');
+const { hasAccount, listProblem, matchRoster, parseList, whoLogsIn } = await import('../js/people.js');
 
 test('reads a pasted list', () => {
   const { participants: list } = parseList('# note\nlost line\nKELOMPOK A\n1. Ana  Putri\n2 Budi\n\nKelompok N\nCici\nKelompok Z\nNobody');
   assert.deepEqual(list, [
     { display_name: 'Ana Putri', group_code: 'A' }, { display_name: 'Budi', group_code: 'A' }, { display_name: 'Cici', group_code: 'N' },
   ]);
-  assert.deepEqual(parseList(''), { participants: [], families: [], staff: [] });
+  assert.deepEqual(parseList(''), { participants: [], families: [], staff: [], accounts: [] });
   assert.deepEqual(parseList('Kelompok B\n1. Ana Putri (PMB)\nBudi (senior)\nKakak adik\nAna Putri + Budi\nAna\nPengurus\nAyu (b)\nBram'), {
     participants: [{ display_name: 'Ana Putri', group_code: 'B', level: 'pmb' }, { display_name: 'Budi', group_code: 'B', level: 'senior' }],
     families: [['Ana Putri', 'Budi']],
     staff: [{ name: 'Ayu', group_code: 'B' }, { name: 'Bram', group_code: '' }],
+    accounts: [],
   });
 });
 
@@ -47,4 +48,28 @@ test('finds a child on the list by part of the name', () => {
   assert.equal(matchRoster(listed, 'Siti Contoh Lestari', 'B')[0].id, '1', 'longer than on the list');
   assert.deepEqual([['Tono Contoh', 'B'], ['Tono Contoh Jaya', 'D'], ['Tono', 'B'], ['Tono Tono', 'B'], ['Rudi Baru', 'B'], ['Tono Contoh', 'D']].map(([name, group]) => hasAccount(listed, name, group)), [true, true, false, false, false, false]);
   assert.equal(matchRoster(users, '  ', 'L').length, 0);
+});
+
+test('a typed name finds one account or nobody', () => {
+  const users = [['tia', 'Tia', 'supervisor'], ['bagas_contoh_satu', 'Bagas Contoh Satu'], ['bagas_contoh_dua', 'Bagas Contoh Dua'], ['citra', 'Citra Mawar'], ['', 'Dimas Contoh'], ['eka_tia_soka', 'Eka Tia Soka']]
+    .map(([username, display_name, role = 'participant']) => ({ username, display_name, role }));
+  const who = (typed) => whoLogsIn(users, typed)?.username;
+  assert.equal(who('Bagas Contoh Dua'), 'bagas_contoh_dua');
+  assert.equal(who('bagas dua'), 'bagas_contoh_dua');
+  assert.equal(who('Bagas'), undefined, 'two children can be meant');
+  assert.equal(who('citra'), 'citra');
+  assert.equal(who('Citra Mawar Putih'), 'citra');
+  assert.equal(who('Tia'), 'tia');
+  assert.equal(who('Eka Tia Soka'), 'eka_tia_soka');
+  assert.equal(who('Anna Tia Contoh'), 'tia', 'a pengurus may type the whole name');
+  for (const nobody of ['Dimas Contoh', '', '   ', '123456', '__']) assert.equal(who(nobody), undefined, nobody);
+});
+
+test('the list of ready accounts', () => {
+  const text = 'Akun\n1. Budi Contoh 010215\nSiti Contoh, 020316\n# catatan\n\nKelompok J\nEka Contoh';
+  const list = parseList(text);
+  assert.deepEqual(list.accounts, [{ name: 'Budi Contoh', password: '010215' }, { name: 'Siti Contoh', password: '020316' }]);
+  assert.deepEqual(list.participants, [{ display_name: 'Eka Contoh', group_code: 'J' }]);
+  assert.equal(listProblem(text), '');
+  assert.match(listProblem('Akun\nBudi Contoh 1 2 2015'), /6 angka/);
 });

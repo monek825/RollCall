@@ -2,6 +2,7 @@
 // Everything here runs without waiting, so two phones can never change the same thing at the same moment.
 import { createHmac, randomBytes } from 'node:crypto';
 import { ActionError, createActions, need, needPassword, publicUser, READS } from '../js/actions.js';
+import { whoLogsIn } from '../js/people.js';
 import { cleanBody } from '../js/shapes.js';
 import { changedParts, loadData, SCHEMA, storeParts } from './store.js';
 import { createBrake, createSessions, fingerprint, hashPassword, isSame, matchesPassword, qrCodes, secretOf } from './safety.js';
@@ -108,7 +109,7 @@ export function createParish({ sql, atomic, setupCode = '', notify = () => {}, d
     need(setupCode.length >= 20 && isSame(cleaned.code, setupCode), 'setup_code_wrong');
     const first = db.users.find((user) => user.role === 'supervisor' && !user.staff_id);
     need(!db.users.some((user) => user !== first && user.username === cleaned.username), 'username_taken');
-    needPassword('supervisor', cleaned.password);
+    needPassword(cleaned.password);
     const user = { id: crypto.randomUUID(), display_name: 'Pengurus', role: 'supervisor', ...first, username: cleaned.username, password: hashPassword(cleaned.password) };
     sql("INSERT INTO secrets (name, value) VALUES ('setup_used', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", mark);
     save({ ...db, users: [...db.users.filter((one) => one !== first), user], join_code: db.join_code || randomBytes(12).toString('hex') });
@@ -163,9 +164,11 @@ export function createParish({ sql, atomic, setupCode = '', notify = () => {}, d
     const user = session && db.users.find((one) => one.id === session.user_id);
     if (action === 'photo') return photo(params, user);
     need(isObject && (method === 'POST' || READS.has(action)), 'request_failed');
-    const isChild = action === 'login' && db.users.some((one) => one.username === body.username && one.role !== 'supervisor');
-    const limits = limitsFor(action, body, user, place, isChild);
-    const quota = quotaFor(action, body, user, place);
+    // Every way to write one name counts for the same account, else each spelling would give ten more guesses.
+    const target = action === 'login' ? whoLogsIn(db.users, String(body.username).slice(0, 64)) : undefined;
+    const counted = target ? { ...body, username: target.username } : body;
+    const limits = limitsFor(action, counted, user, place, !!target && target.role !== 'supervisor');
+    const quota = quotaFor(action, counted, user, place);
     const isBlocked = (limit) => brake.isFull(limit) && (!limit[3] || brake.isFull([limit[3], FREE_TRIES]));
     need(!limits.some(isBlocked) && !quota.some(brake.isFull), 'too_many_tries');
     const before = db;

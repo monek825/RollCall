@@ -1,8 +1,7 @@
 // Every word the app shows. Keep it short enough for an 8 year old.
 const ERRORS = {
-  invalid_credentials: 'Nama atau sandi salah.',
+  invalid_credentials: 'Nama atau sandi salah. Tulis nama lengkap.',
   incorrect_password: 'Sandi lama salah.',
-  weak_password: 'Sandi minimal 10, jangan angka saja.',
   too_many_tries: 'Terlalu sering. Coba lagi nanti.',
   join_code_wrong: 'Minta link daftar ke pengurus.',
   join_code_old: 'Link ini sudah lama. Minta link baru.',
@@ -15,7 +14,6 @@ const ERRORS = {
   username_taken: 'Nama sudah dipakai.',
   invalid_username: 'Nama terlalu pendek.',
   invalid_password: 'Sandi minimal 6 huruf atau angka.',
-  easy_password: 'Mudah ditebak. Tambah kata lain.',
   invalid_display_name: 'Isi nama dulu.',
   already_punched_in: 'Anak ini belum pulang dari Misa lain.',
   no_open_punch: 'Anak ini sudah pulang.',
@@ -84,5 +82,7 @@ export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => (
 ));
 
 /** "Kevin A" becomes "kevin_a", so a child can type their name the way they know it. */
+/** A login name as people say it. */
+export const plainLogin = (username) => String(username || '').replace(/_/g, ' ');
 export const toUsername = (value) => String(value || '').trim().toLowerCase()
   .normalize('NFD').replace(/[^a-z0-9_\s]/g, '').replace(/\s+/g, '_').slice(0, 32);

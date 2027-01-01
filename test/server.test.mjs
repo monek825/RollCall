@@ -56,7 +56,7 @@ beforeEach(() => at(SUNDAY, '07:50'));
 test('the first pengurus: only with the code, only once, never with a weak password', () => {
   const p = open();
   assert.equal(p.code('setup', { body: { code: 'wrong', username: 'kepala', password: STAFF_PASSWORD } }), 'setup_code_wrong');
-  assert.equal(p.code('setup', { body: { code: SETUP, username: 'kepala', password: '1234567890' } }), 'weak_password');
+  assert.equal(p.code('setup', { body: { code: SETUP, username: 'kepala', password: '12345' } }), 'invalid_password');
   const { reply, cookie } = p.ask('setup', { body: { code: SETUP, username: 'kepala', password: STAFF_PASSWORD } });
   assert.equal(reply.user.role, 'supervisor');
   assert.equal(p.ok('me', { token: cookie.token }).user.username, 'kepala');
@@ -113,7 +113,7 @@ test('every action is closed to everybody it is not for', () => {
   const pic = ['my_group', 'scan_member', 'thank'];
   const staff = ['participants', 'anomalies', 'history', 'punch', 'resolve_punch', 'read_code', 'join_code', 'new_join_code', 'mass_group_assignments', 'save_mass_group_assignment', 'save_mass_group_assignments',
     'reset_password', 'save_acolyte_group', 'set_pic', 'import_participants', 'remove_participant', 'special_masses', 'save_special_masses', 'save_special_mass', 'set_level', 'remove_special_mass', 'service_stats',
-    'cutoff', 'quarter_plan', 'save_groups', 'move_in_term', 'save_duty', 'save_staff', 'remove_staff', 'staff_account', 'set_families'];
+    'cutoff', 'quarter_plan', 'save_groups', 'move_in_term', 'save_duty', 'save_staff', 'remove_staff', 'staff_account', 'make_accounts', 'set_families'];
   const known = new Set([...all, ...kid, ...pic, ...staff, 'login', 'register', 'setup', 'logout']);
   assert.deepEqual([...Object.keys(BODIES), ...READS].filter((action) => !known.has(action)), [], 'an action is missing from this test');
   const before = JSON.stringify(p.sql('SELECT * FROM parts'));
@@ -248,7 +248,7 @@ test('pengurus get their own accounts, and lose them with their name', () => {
   const p = parishWithPeople();
   const [ayu, bram] = p.ok('quarter_plan', { token: p.boss }).staff;
   assert.equal(ayu.username, '');
-  assert.equal(p.code('staff_account', { token: p.boss, body: { id: ayu.id, password: 'pisang12' } }), 'weak_password');
+  assert.equal(p.code('staff_account', { token: p.boss, body: { id: ayu.id, password: '12345' } }), 'invalid_password');
   const made = p.ok('staff_account', { token: p.boss, body: { id: ayu.id, password: 'gajahkelapa1234' } });
   assert.equal(made.username, 'ayu');
   const token = p.ask('login', { body: { username: 'ayu', password: 'gajahkelapa1234' } }).cookie.token;
@@ -367,7 +367,7 @@ test('a new setup code replaces a lost first account, an old one never works aga
   assert.equal(later.handle({ method: 'POST', action: 'login', body: { username: 'kepala', password: STAFF_PASSWORD } }).reply.error, 'invalid_credentials');
 });
 
-test('one word of a name does not open somebody else\'s entry; a child picks any 6 characters, a pengurus does not', () => {
+test('one word of a name does not open somebody else\'s entry; everybody picks any 6 characters', () => {
   const p = parishWithPeople();
   const join = (display_name, password = 'pisang1234', username = 'tanpa') => p.code('register', { body: { username, password, display_name, group_code: 'H', code: p.link } });
   for (const vague of ['Tanpa', 'Tanpa Tanpa', ' akun  AKUN ']) assert.equal(join(vague), 'name_not_unique', vague);
@@ -380,8 +380,30 @@ test('one word of a name does not open somebody else\'s entry; a child picks any
     old_password = password;
   }
   const pengurus = (password) => p.code('change_password', { token: p.boss, body: { old_password: STAFF_PASSWORD, password } });
-  for (const weak of ['010215', '1234567890']) assert.equal(pengurus(weak), 'weak_password', weak);
-  for (const easy of ['Misdinar2027', 'password12', 'qwerty123456']) assert.equal(pengurus(easy), 'easy_password', easy);
+  assert.equal(pengurus('01021'), 'invalid_password');
+  assert.equal(pengurus('010215'), undefined);
+});
+
+test('ready accounts: the whole list at once, in the kelompok of the list, and nobody loses an account', () => {
+  const p = parishWithPeople();
+  const people = [['Tanpa Akun', '010215'], ['Ayu', '020210'], ['Adi Contoh', '030312'], ['Tidak Dikenal', '040412']].map(([name, password]) => ({ name, password }));
+  assert.deepEqual(p.ok('make_accounts', { token: p.boss, body: { people } }), { made: 2, unknown: ['Tidak Dikenal'] });
+  assert.deepEqual(p.ok('make_accounts', { token: p.boss, body: { people } }), { made: 0, unknown: ['Tidak Dikenal'] });
+  const enter = (username, password) => p.ask('login', { body: { username, password } }).reply;
+  const child = enter('tanpa  AKUN', '010215').user;
+  assert.deepEqual([child.role, child.group_code, child.username], ['participant', 'H', 'tanpa_akun']);
+  assert.equal(enter('Ayu', '020210').user.role, 'supervisor');
+  assert.equal(enter('Adi Contoh', '030312').error, 'invalid_credentials', 'the first password stays');
+  assert.equal(enter('Adi Contoh', 'pisang1234').user.username, 'adi');
+  assert.equal(p.code('make_accounts', { token: p.boss, body: { people: [{ name: 'Tanpa Akun', password: '123' }] } }), 'invalid_password');
+});
+
+test('every spelling of a name counts as the same account for wrong passwords', () => {
+  const p = parishWithPeople();
+  const wrong = (username) => p.code('login', { body: { username, password: 'salah1' } });
+  for (const name of ['adi', 'Adi', 'Adi Contoh', 'adi  contoh', 'ADI CONTOH', 'Adi contoh', 'Contoh Adi', 'adi', 'Adi Contoh Baru', 'adi_contoh']) assert.equal(wrong(name), 'invalid_credentials', name);
+  assert.equal(wrong('Adi Contoh'), 'too_many_tries');
+  assert.equal(wrong('Siti Contoh'), 'invalid_credentials');
 });
 
 test('a PIC who scans does not learn who marked or corrected a row', () => {

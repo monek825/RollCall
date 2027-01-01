@@ -4,7 +4,7 @@ import { demoEnabled } from './demo.js';
 import { currentSession, dayKey, expects, findSession, GROUPS, groupOn, isFarFrom, isPractice, nextDuty, sessionsFor, sessionStart, slotKey, upcomingRota, useSpecials } from './schedule.js';
 import { bySlot } from './feasts.js';
 import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
-import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName } from './text.js';
+import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName, plainLogin } from './text.js';
 import { byLevel, feastOf, levelPage, massChips, officersPage, specialList } from './special.js';
 import { connectPlan, editTimes, forgetPlan, planActions, planForms } from './plan.js';
 import { LEVELS, listProblem, parseList, sameName } from './people.js';
@@ -412,7 +412,7 @@ async function kidSheet(id, canEdit = true) {
   const nextText = next ? `<p>Tugas berikutnya ${next.session.name ? `${esc(next.session.name)}, ` : ''}${esc(weekdayName(next.day))} ${esc(shortDate(next.day))}, ${clock(next.session.time)}</p>` : '';
   const siblings = siblingNames(kid);
   const draw = (history) => openSheet(kid.display_name, !canEdit ? `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>${nextText}${history}` : `${avatar(kid, 'xl')}<h2>${esc(kid.display_name)}</h2>
-    <p class="hint">${kid.username ? `Nama masuk: ${esc(kid.username)}` : 'Belum buat akun'}${isPic ? '. PIC' : ''}</p>${nextText}${history}
+    <p class="hint">${kid.username ? `Nama masuk: ${esc(plainLogin(kid.username))}` : 'Belum buat akun'}${isPic ? '. PIC' : ''}</p>${nextText}${history}
     ${groupSelect('kid-group', kid.group_code, 'Tanpa kelompok', `data-id="${esc(id)}"`)}
     <select data-input="kid-level" aria-label="Tingkat" data-id="${esc(id)}">${LEVELS.map(([key, label]) => `<option value="${key}"${key === (kid.level || '') ? ' selected' : ''}>${label}</option>`).join('')}</select>
     <button type="button" class="big quiet" data-do="siblings" data-id="${esc(id)}">Kakak adik${siblings.length ? `: ${esc(siblings.map(firstName).join(', '))}` : ''}</button>${account}
@@ -467,6 +467,7 @@ const newKidSheet = () => openSheet('Anak baru', `<h2>Anak baru</h2><form data-f
   <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label><button class="big">Tambah</button></form>
   <button type="button" class="plain" data-do="join-link">Link daftar</button><button type="button" class="plain" data-do="paste-kids">Tempel daftar</button>`);
 
+const ACCOUNTS_AT_ONCE = 5;
 const pasteSheet = () => openSheet('Tempel daftar', `<h2>Tempel daftar</h2><form data-form="paste-kids" novalidate>
   <label>Kelompok, lalu satu nama per baris<textarea name="list" rows="8" autocomplete="off" spellcheck="false" placeholder="Kelompok A&#10;Budi Santoso&#10;Siti Lestari"></textarea></label><button class="big">Tambah</button></form>`);
 async function pasteKids(form) {
@@ -474,12 +475,33 @@ async function pasteKids(form) {
   if (problem) { showProblem(form, 'list', problem); return; }
   const list = parseList(form.elements.list.value);
   if (!Object.values(list).some((part) => part.length)) { showProblem(form, 'list', 'Tulis Kelompok A, lalu nama di bawahnya.'); return; }
-  const { added, moved, families, unknown = [] } = await api('import_participants', { body: list });
+  const { accounts, ...people } = list;
+  const hasPeople = Object.values(people).some((part) => part.length);
+  const { added, moved, families, unknown = [] } = hasPeople ? await api('import_participants', { body: people }) : {};
+  const logins = await makeAccounts(accounts, form.querySelector('.big'));
   closeSheet();
   await loadCoordinator();
-  toast([`${added} anak baru`, moved && `${moved} pindah kelompok`, families && `${families} kakak adik`, list.staff.length && `${list.staff.length} pengurus`].filter(Boolean).join(', '));
+  toast([hasPeople && `${added} anak baru`, moved && `${moved} pindah kelompok`, families && `${families} kakak adik`, list.staff.length && `${list.staff.length} pengurus`, accounts.length && `${logins.made} akun baru`].filter(Boolean).join(', '));
+  if (logins.unknown.length) openSheet('Belum ada di daftar', `<h2>${logins.unknown.length} nama belum ada di daftar</h2><p class="hint">${logins.unknown.map(esc).join('<br>')}</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
   lost = unknown.map((name) => ({ name, family: list.families.find((names) => names.includes(name)) }));
   askLost();
+}
+
+/** Ready accounts, a few at a time. Stopped halfway? The same list again makes the rest. */
+async function makeAccounts(accounts, button) {
+  let done = { made: 0, unknown: [] };
+  button.disabled = accounts.length > 0;
+  try {
+    for (let i = 0; i < accounts.length; i += ACCOUNTS_AT_ONCE) {
+      button.textContent = `${i} dari ${accounts.length} akun`;
+      const { made, unknown } = await api('make_accounts', { body: { people: accounts.slice(i, i + ACCOUNTS_AT_ONCE) } });
+      done = { made: done.made + made, unknown: [...done.unknown, ...unknown] };
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Tambah';
+  }
+  return done;
 }
 
 /** Names under "Kakak adik" that are in no kelompok, one at a time. The kelompok of the brother or sister is one tap away. */
