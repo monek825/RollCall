@@ -53,7 +53,7 @@ export const BODIES = {
   save_groups: { from: day, to: day, members: list(row({ participant_id: id, group_code: letter }), PEOPLE), pics: list(id, GROUPS.length), is_new: maybe(flag) },
   move_in_term: { from: day, members: list(row({ participant_id: id, group_code: letter }), 40), pic: maybe(id) },
   save_duty: { duty: mapOf(slot, list(idOrNone, 10), 400), absences: maybe(mapOf(day, list(idOrNone, 100), 100)) },
-  save_staff: { id: maybe(idOrNone), name, group_code: maybe(letterOrNone) },
+  save_staff: { id: maybe(idOrNone), name, group_code: maybe(letterOrNone), is_overseer: maybe(flag) },
   remove_staff: { id },
   staff_account: { id, password },
   make_accounts: { people: list(row({ name, password }), 10) },

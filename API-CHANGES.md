@@ -60,7 +60,7 @@ The phone calculates (`js/maker.js`), the server only checks and stores. The rul
 | `move_in_term` | `from`, `members` (only the children who move), `pic` (optional, one child) | `terms`. Changes a saved quarter; `changed_elsewhere` when it is gone |
 | `save_mass_group_assignments` | `assignments` (`day`, `mass_session`, `group_code`, optional `before`) | `ok`. Many at once, all or nothing. When `before` is no longer the letter: `changed_elsewhere` |
 | `save_duty` | `duty` (`"day|mass_session"` to two staff ids, empty when nobody), `absences` (Saturday to staff ids) | `ok`. Only the sent keys change |
-| `save_staff` | `id` (empty for a new one), `name`, `group_code` | `staff`. One pengurus per kelompok: a new one takes over. A known name is `staff_exists` |
+| `save_staff` | `id` (empty for a new one), `name`, `group_code`, `is_overseer` | `staff`. One pengurus per kelompok: a new one takes over. An overseer (orang tua pendamping) has full access and is never on the jaga schedule. A known name is `staff_exists` |
 | `remove_staff` | `id` | `ok`. Also empties their places in `duty` |
 | `set_families` | `families`: lists of child ids | `families` (`participant_id`, `family`). One list is one family; a list of one means "asked, no kakak adik" |
 

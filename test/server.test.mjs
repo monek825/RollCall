@@ -558,3 +558,19 @@ test('between two feast Masses a PIC can scan the petugas of both', () => {
   const rows = p.ok('history', { token: p.boss, params: { day } }).items || p.ok('history', { token: p.boss, params: { day } }).records;
   assert.deepEqual(Object.fromEntries(rows.map((row) => [row.participant_id, row.mass_session])), { [p.siti.id]: items[0].id, [p.adi.id]: items[1].id });
 });
+
+test('an orang tua pendamping has full access but never a place in the jaga schedule', () => {
+  const p = parishWithPeople();
+  const plan = () => p.ok('quarter_plan', { token: p.boss });
+  const [ayu, bram] = plan().staff;
+  const key = '2027-01-10|st-yakobus-0800';
+  p.ok('save_duty', { token: p.boss, body: { duty: { [key]: [ayu.id, bram.id] }, absences: {} } });
+  p.ok('save_staff', { token: p.boss, body: { id: ayu.id, name: 'Ayu', group_code: 'H', is_overseer: true } });
+  const { staff, duty } = plan();
+  const saved = staff.find((one) => one.id === ayu.id);
+  assert.deepEqual([saved.is_overseer, saved.group_code, duty[key]], [true, '', ['', bram.id]]);
+  assert.equal(p.code('save_duty', { token: p.boss, body: { duty: { [key]: [ayu.id, ''] }, absences: {} } }), 'request_failed');
+  const { username } = p.ok('staff_account', { token: p.boss, body: { id: ayu.id, password: 'pisang1234' } });
+  const token = p.ask('login', { body: { username, password: 'pisang1234' } }).cookie.token;
+  assert.equal(p.ok('participants', { token }).participants.length, 5);
+});

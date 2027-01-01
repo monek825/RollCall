@@ -41,6 +41,8 @@ export function importPeople(db, { staff = [], families = [] }) {
 }
 
 /** Every pengurus with their login name, which is empty until somebody makes their account. */
+/** Empties the places of one pengurus in the jaga schedule or among those away. */
+const withoutPerson = (map, id) => Object.fromEntries(Object.entries(map).map(([key, ids]) => [key, ids.map((one) => (one === id ? '' : one))]));
 const staffList = (db) => db.staff.map((person) => ({ ...person, username: db.users.find((user) => user.staff_id === person.id)?.username || '' }));
 
 export function quarterActions({ save, need, passwords, needPassword, freeUsername }) {
@@ -84,22 +86,25 @@ export function quarterActions({ save, need, passwords, needPassword, freeUserna
       return { ok: true };
     },
     save_duty(db, body) {
-      const staff = new Set(db.staff.map((person) => person.id));
+      const staff = new Set(db.staff.filter((person) => !person.is_overseer).map((person) => person.id));
       const isValid = (ids) => ids.length <= GUARDS && ids.every((person) => !person || staff.has(person));
       need(Object.values(body.duty).every(isValid) && Object.values(body.absences || {}).every((ids) => ids.every((one) => !one || staff.has(one))) && Object.keys(body.absences || {}).every((day) => DAY.test(day)), 'request_failed');
       save({ ...db, duty: { ...db.duty, ...body.duty }, absences: { ...db.absences, ...body.absences } });
       return { ok: true };
     },
+    /** An overseer (orang tua pendamping) sees and does what a pengurus does, but never stands guard. */
     save_staff(db, body) {
       const name = String(body.name || '').trim();
       need(name && name.length <= 64 && (!body.group_code || isGroup(body.group_code)), 'request_failed');
       need(!db.staff.some((person) => person.id !== body.id && sameName(person.name) === sameName(name)), 'staff_exists');
       const before = db.staff.find((person) => person.id === body.id);
-      const person = { family: '', ...before, id: before?.id || newId('staff'), name, group_code: body.group_code || '' };
+      const isOverseer = !!body.is_overseer;
+      const person = { family: '', ...before, id: before?.id || newId('staff'), name, group_code: isOverseer ? '' : body.group_code || '', is_overseer: isOverseer };
       // One pengurus per kelompok: the new one takes over.
       const others = db.staff.filter((one) => one.id !== person.id).map((one) => (person.group_code && one.group_code === person.group_code ? { ...one, group_code: '' } : one));
       const staff = [...others, person].sort((a, b) => a.name.localeCompare(b.name));
-      const next = { ...db, staff, users: db.users.map((user) => (user.staff_id === person.id ? { ...user, display_name: name } : user)) };
+      const free = isOverseer && !before?.is_overseer ? { duty: withoutPerson(db.duty, person.id), absences: withoutPerson(db.absences, person.id) } : {};
+      const next = { ...db, ...free, staff, users: db.users.map((user) => (user.staff_id === person.id ? { ...user, display_name: name } : user)) };
       save(next);
       return { staff: staffList(next) };
     },
@@ -140,8 +145,7 @@ export function quarterActions({ save, need, passwords, needPassword, freeUserna
     },
     remove_staff(db, body, params, caller) {
       need(caller.staff_id !== body.id, 'own_account');
-      const without = (map) => Object.fromEntries(Object.entries(map).map(([key, ids]) => [key, ids.map((one) => (one === body.id ? '' : one))]));
-      save({ ...db, users: db.users.filter((user) => user.staff_id !== body.id), staff: db.staff.filter((person) => person.id !== body.id), duty: without(db.duty), absences: without(db.absences) });
+      save({ ...db, users: db.users.filter((user) => user.staff_id !== body.id), staff: db.staff.filter((person) => person.id !== body.id), duty: withoutPerson(db.duty, body.id), absences: withoutPerson(db.absences, body.id) });
       return { ok: true };
     },
     set_families(db, body) {
