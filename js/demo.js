@@ -4,7 +4,7 @@ import { SAMPLE_KIDS, SAMPLE_LEVELS, sampleCrowd, sampleStaff } from './demo-sam
 import { ActionError, createActions } from './actions.js';
 import { qrText, readQr } from './qr.js';
 
-const KEY = 'rollcall.demo-v9';
+const KEY = 'rollcall.demo-v10';
 const iso = (ms) => new Date(ms).toISOString();
 
 export function demoEnabled() {
@@ -55,7 +55,7 @@ function seed() {
     duty: {},
     absences: {},
     plans: [],
-    requests: [{ id: 'demo-ask', display_name: 'Gita Anggrek', group_code: 'H', password: 'contoh123', day: today }],
+    requests: [{ id: 'demo-ask', display_name: 'Gita Anggrek', group_code: 'H', password: 'contoh123', day: today }, { id: 'demo-ask-2', display_name: 'Frater Contoh', group_code: '', password: 'contoh123', day: today }],
   };
 }
 

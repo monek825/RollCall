@@ -23,8 +23,8 @@ const PEOPLE = 1000;
 
 export const BODIES = {
   login: { username: text(64), password },
-  ask_account: { display_name: name, group_code: letter, password },
-  answer_request: { id, accept: flag },
+  ask_account: { display_name: name, group_code: letterOrNone, password },
+  answer_request: { id, accept: flag, is_overseer: maybe(flag) },
   register: { display_name: name, group_code: maybe(letterOrNone), password },
   setup: { code: text(80), username: text(64), password },
   change_password: { old_password: password, password },

@@ -10,8 +10,8 @@ Every request is `/functions/v1/app?action=...`. Reading is a GET, everything el
 |---|---|---|---|
 | `setup` | whoever has `SETUP_CODE` | `code`, `username`, `password` | Makes the first pengurus. Every code works once; a new code replaces that account |
 | `login` | everybody | `username`, `password` | One error for a wrong name and a wrong password |
-| `ask_account` | everybody | `display_name`, `group_code`, `password` | Asks for an account. Nothing exists until a pengurus accepts, and the reply never says who is on the list |
-| `answer_request` | supervisor | `id`, `accept` | Yes makes the account, no takes the request away. `participants` also sends the open `requests` |
+| `ask_account` | everybody | `display_name`, `group_code`, `password` | Asks for an account. An empty `group_code` is a romo, frater or pendamping. Nothing exists until a pengurus accepts, and the reply never says who is on the list |
+| `answer_request` | supervisor | `id`, `accept`, `is_overseer` | Yes makes the account, a romo, frater or pendamping gets full access and only when `is_overseer` is true, no takes the request away. `participants` also sends the open `requests` |
 | `register` | supervisor | `display_name`, `group_code`, `password` | Adds a child. A name on the list takes over that entry |
 | `change_password` | signed in | `old_password`, `password` | Signs out every other phone of that account |
 | `reset_password` | supervisor | `participant_id`, `password` | Children only. Signs the child out everywhere |

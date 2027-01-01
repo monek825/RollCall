@@ -593,3 +593,32 @@ test('who will serve is ticked before the Mass and is not attendance', () => {
   assert.equal(plans().length, 0);
   assert.equal(p.ok('mass_plans', { token: p.boss, params: { day: SUNDAY } }).items.length, 1);
 });
+
+test('a romo, frater or pendamping asks, and gets full access only when a pengurus says so', () => {
+  const p = parishWithPeople();
+  const ask = (display_name) => p.ok('ask_account', { body: { display_name, group_code: '', password: 'rahasia', is_overseer: true, role: 'supervisor' } });
+  const enter = () => p.ask('login', { body: { username: 'Frater Contoh', password: 'rahasia' } });
+  ask('Frater Contoh');
+  assert.equal(enter().reply.error, 'not_accepted');
+  const [asked] = p.ok('participants', { token: p.boss }).requests;
+  const answer = (body, token = p.boss) => p.code('answer_request', { token, body: { id: asked.id, accept: true, ...body } });
+  assert.equal(answer({ is_overseer: true }, p.adi.token), 'forbidden');
+  assert.equal(answer({ is_overseer: true }, p.rina.token), 'forbidden');
+  assert.equal(answer({}), 'request_failed', 'an older page cannot give full access unknowingly');
+  assert.equal(answer({ is_overseer: true }), undefined);
+  const { reply, cookie } = enter();
+  assert.equal(reply.user.role, 'supervisor');
+  assert.ok(p.ok('participants', { token: cookie.token }).participants.length, 'sees the children');
+  const { staff } = p.ok('quarter_plan', { token: p.boss });
+  const frater = staff.find((person) => person.name === 'Frater Contoh');
+  assert.deepEqual([frater.is_overseer, frater.group_code, frater.username], [true, '', 'frater_contoh']);
+  assert.ok(!p.ok('participants', { token: p.boss }).participants.some((kid) => kid.display_name === 'Frater Contoh'), 'no child');
+  ask('frater  contoh');
+  const [again] = p.ok('participants', { token: p.boss }).requests;
+  assert.equal(p.code('answer_request', { token: p.boss, body: { id: again.id, accept: true, is_overseer: true } }), 'has_account');
+  p.ok('answer_request', { token: p.boss, body: { id: again.id, accept: false } });
+  p.ok('save_staff', { token: p.boss, body: { name: 'Jaga Contoh', group_code: 'B' } });
+  ask('Jaga Contoh');
+  const [guard] = p.ok('participants', { token: p.boss }).requests;
+  assert.equal(p.code('answer_request', { token: p.boss, body: { id: guard.id, accept: true, is_overseer: true } }), 'staff_exists');
+});

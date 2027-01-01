@@ -40,6 +40,14 @@ export function importPeople(db, { staff = [], families = [] }) {
   return { db: joinFamilies(next, found), unknown, families: found.length };
 }
 
+/** The account a romo, frater or orang tua pendamping asked for: full access, never on guard. */
+export function withOverseer(db, { display_name, password }, username) {
+  const listed = db.staff.find((person) => sameName(person.name) === sameName(display_name));
+  const person = listed || { family: '', id: newId('staff'), name: display_name, group_code: '', is_overseer: true };
+  const user = { id: newId('staff_user'), username, role: 'supervisor', staff_id: person.id, display_name: person.name, password };
+  return { user, users: [...db.users, user], staff: listed ? db.staff : [...db.staff, person].sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
 /** Every pengurus with their login name, which is empty until somebody makes their account. */
 /** Empties the places of one pengurus in the jaga schedule or among those away. */
 const withoutPerson = (map, id) => Object.fromEntries(Object.entries(map).map(([key, ids]) => [key, ids.map((one) => (one === id ? '' : one))]));

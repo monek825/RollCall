@@ -425,20 +425,22 @@ const groupSelect = (input, current, none, attrs = '') => `<select data-input="$
   `<option value="${g}"${g === current ? ' selected' : ''}>Kelompok ${g}</option>`)).join('')}</select>`;
 
 export const requestCount = () => (data.requests || []).length;
-const requestList = () => (requestCount() ? `<section class="level"><h2>Minta akun</h2><div class="people">${data.requests.map((asked) => personRow(asked, `data-do="request" data-key="request-${esc(asked.id)}"`, { note: `Kelompok ${asked.group_code}` })).join('')}</div></section>` : '');
+const askedFor = (asked) => (asked.group_code ? `Kelompok ${esc(asked.group_code)}` : 'Romo, frater, pendamping');
+const requestList = () => (requestCount() ? `<section class="level"><h2>Minta akun</h2><div class="people">${data.requests.map((asked) => personRow(asked, `data-do="request" data-key="request-${esc(asked.id)}"`, { note: askedFor(asked) })).join('')}</div></section>` : '');
 function requestSheet(id) {
   const asked = data.requests.find((one) => one.id === id);
-  const [same] = similarAccounts(data.kids, asked.display_name);
+  const isAdult = !asked.group_code;
+  const [same] = similarAccounts(isAdult ? data.staff.map((person) => ({ ...person, display_name: person.name })) : data.kids, asked.display_name);
   const isTaken = same && sameName(same.display_name) === sameName(asked.display_name);
-  openSheet('Minta akun', `${avatar(asked, 'xl')}<h2>${esc(asked.display_name)}</h2><p class="hint">Kelompok ${esc(asked.group_code)}</p>
-    ${same ? `<p class="error">${esc(same.display_name)} sudah punya akun. Lupa sandi? Beri sandi baru.</p><button type="button" class="big" data-do="request-same" data-id="${esc(same.id)}">Buka ${esc(firstName(same.display_name))}</button>` : ''}
+  openSheet('Minta akun', `${avatar(asked, 'xl')}<h2>${esc(asked.display_name)}</h2><p class="hint">${askedFor(asked)}</p>${isAdult ? '<p class="hint">Bisa lihat dan ubah semua data. Pastikan orangnya benar.</p>' : ''}
+    ${same ? `<p class="error">${esc(same.display_name)} sudah punya akun. Lupa sandi? Beri sandi baru.</p><button type="button" class="big" data-do="${isAdult ? 'edit-staff' : 'request-same'}" data-id="${esc(same.id)}">Buka ${esc(isAdult ? same.display_name : firstName(same.display_name))}</button>` : ''}
     ${isTaken ? '' : `<button type="button" class="big${same ? ' quiet' : ''}" data-do="request-yes" data-id="${esc(id)}">Terima</button>`}<button type="button" class="big quiet" data-do="request-no" data-id="${esc(id)}">Tolak</button>`);
 }
 async function answerRequest(id, accept) {
   const asked = data.requests.find((one) => one.id === id);
   try {
-    await api('answer_request', { body: { id, accept } });
-    toast(`${firstName(asked.display_name)} ${accept ? 'diterima' : 'ditolak'}`);
+    await api('answer_request', { body: { id, accept, is_overseer: !asked.group_code } });
+    toast(`${asked.group_code ? firstName(asked.display_name) : asked.display_name} ${accept ? 'diterima' : 'ditolak'}`);
   } finally {
     closeSheet();
     await loadCoordinator();

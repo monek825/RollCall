@@ -5,7 +5,7 @@ import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
 import { LEVELS, matchRoster, sameName, whoLogsIn } from './people.js';
 import { toUsername } from './text.js';
 import { cleanBody, cleanParams } from './shapes.js';
-import { importPeople, quarterActions, startTerms } from './actions-quarter.js';
+import { importPeople, quarterActions, startTerms, withOverseer } from './actions-quarter.js';
 import { picActions } from './actions-pic.js';
 
 const MIN_PASSWORD = 6;
@@ -85,7 +85,7 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       need(user, 'not_accepted');
       return { user: publicUser(user) };
     },
-    /** Anybody may ask for an account. Nothing exists until a pengurus says yes, and the answer never says who is on the list. */
+    /** Anybody may ask for an account; without a kelompok it is for a romo, frater or pendamping. Nothing exists until a pengurus says yes, and the answer never says who is on the list. */
     ask_account(db, body) {
       need(sameName(body.display_name), 'invalid_display_name');
       needPassword(body.password);
@@ -250,6 +250,14 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       const name = sameName(asked.display_name);
       // A login name counts too: whoever types it must always reach the account that had it first.
       need(!db.users.some((u) => u.username && (sameName(u.display_name) === name || u.username === toUsername(name))), 'has_account');
+      if (!asked.group_code) {
+        // Full access is never given by accident: the one who accepts has to say so.
+        need(body.is_overseer, 'request_failed');
+        need(db.staff.every((person) => sameName(person.name) !== name || person.is_overseer), 'staff_exists');
+        const made = withOverseer(db, asked, freeUsername(db, asked.display_name));
+        save({ ...db, users: made.users, staff: made.staff, requests });
+        return { user: publicUser(made.user) };
+      }
       const { users, user } = withAccount(db, asked);
       save({ ...db, users, requests });
       return { user: publicUser(user) };

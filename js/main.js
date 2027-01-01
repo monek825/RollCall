@@ -15,6 +15,7 @@ const REFRESH_MS = 60000;
 const QR_REFRESH_MS = 15000;
 const MIN_PASSWORD = 6;
 const CHANGE_WAIT_MS = 1500;
+const NO_GROUP = 'none'; // a romo, frater or orang tua pendamping
 const app = document.getElementById('app');
 // #daftar opens the form for a new child, #mulai=code makes the very first pengurus.
 const invite = new URLSearchParams(location.hash.slice(1));
@@ -44,9 +45,9 @@ function loginScreen() {
 const gateError = () => (state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : '');
 const passwordField = (label, autocomplete) => `<label>${label}<span class="secret"><input name="password" type="password" autocomplete="${autocomplete}" autocapitalize="none" spellcheck="false"><button type="button" data-do="peek" aria-label="Lihat sandi">${icon('eye')}</button></span></label>`;
 const gateForm = () => (state.joining ? joinForm() : loginForm());
-const joinForm = () => `<form data-form="join" novalidate><p class="hint">Khusus anak baru</p>${gateError()}
+const joinForm = () => `<form data-form="join" novalidate><p class="hint">Khusus yang belum punya akun</p>${gateError()}
     <label>Nama lengkap<input name="name" maxlength="64" autocomplete="name" autocapitalize="words" spellcheck="false" value="${esc(state.name)}"></label>
-    <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label>
+    <label>Kelompok<select name="group"><option value="">Pilih</option><option value="${NO_GROUP}">Romo, frater, pendamping</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label>
     ${passwordField(`Buat sandi, minimal ${MIN_PASSWORD} huruf atau angka`, 'new-password')}
     <button class="big">Minta akun</button></form>`;
 const loginForm = () => `<form data-form="login" novalidate>
@@ -219,7 +220,7 @@ async function startParish(form) {
   }
 }
 
-/** A new child asks for an account. It works once a pengurus has said yes. */
+/** A new child, or a romo, frater or pendamping, asks for an account. It works once a pengurus has said yes. */
 async function join(form) {
   const name = form.elements.name.value.trim().replace(/\s+/g, ' ');
   const group = form.elements.group.value;
@@ -230,10 +231,10 @@ async function join(form) {
   const button = form.querySelector('.big');
   button.disabled = true;
   try {
-    await api('ask_account', { body: { display_name: name, group_code: group, password } });
+    await api('ask_account', { body: { display_name: name, group_code: group === NO_GROUP ? '' : group, password } });
     forgetInvite();
     showGate(false);
-    openSheet('Terkirim', `<h2>Terkirim!</h2><p class="hint">Tunggu pengurus terima akunmu, lalu masuk pakai nama dan sandimu</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
+    openSheet('Terkirim', `<h2>Terkirim!</h2><p class="hint">Tunggu diterima pengurus, lalu masuk pakai nama dan sandi tadi</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
   } catch (error) {
     button.disabled = false;
     toast(errorText(error), { error: true });
