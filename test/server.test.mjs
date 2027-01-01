@@ -40,16 +40,16 @@ function parishWithPeople() {
     participants: [['Adi Contoh', 'H', 'pmb'], ['Siti Contoh', 'H', 'senior'], ['Rina Contoh', 'H'], ['Budi Contoh', 'G'], ['Tanpa Akun', 'H']].map(([display_name, group_code, level]) => ({ display_name, group_code, level })),
     families: [['Adi Contoh', 'Budi Contoh']], staff: [{ name: 'Ayu', group_code: 'H' }, { name: 'Bram', group_code: 'G' }],
   } });
-  const link = p.ok('join_code', { token: boss }).code;
-  const join = (username, display_name, group_code) => {
-    const got = p.ask('register', { body: { username, password: 'pisang1234', display_name, group_code, code: link } });
+  const join = (display_name, group_code) => {
+    const { user } = p.ok('register', { token: boss, body: { password: 'pisang1234', display_name, group_code } });
+    const got = p.ask('login', { body: { username: user.username, password: 'pisang1234' } });
     assert.equal(got.status, 200, JSON.stringify(got.reply));
     return { token: got.cookie.token, id: got.reply.user.id, user: got.reply.user };
   };
-  const [adi, siti, rina, budi] = [join('adi', 'Adi Contoh', 'H'), join('siti', 'Siti Contoh', 'H'), join('rina', 'Rina Contoh', 'H'), join('budi', 'Budi Contoh', 'G')];
+  const [adi, siti, rina, budi] = [join('Adi Contoh', 'H'), join('Siti Contoh', 'H'), join('Rina Contoh', 'H'), join('Budi Contoh', 'G')];
   p.ok('set_pic', { token: boss, body: { participant_id: rina.id, is_pic: true } });
   const qr = (kid) => p.ok('my_code', { token: kid.token }).code;
-  return { ...p, boss, link, adi, siti, rina, budi, qr };
+  return { ...p, boss, adi, siti, rina, budi, qr };
 }
 beforeEach(() => at(SUNDAY, '07:50'));
 
@@ -65,27 +65,49 @@ test('the first pengurus: only with the code, only once, never with a weak passw
   assert.equal(closed.handle({ method: 'POST', action: 'setup', body: { code: 'x', username: 'kepala', password: STAFF_PASSWORD } }).reply.error, 'setup_code_wrong');
 });
 
-test('children need the link, take over their own entry and never get another role', () => {
+test('a new child asks, and has an account only after a pengurus says yes', () => {
   const p = parishWithPeople();
-  const child = { username: 'tanpa', password: 'pisang1234', display_name: 'Tanpa Akun', group_code: 'H' };
-  assert.equal(p.code('register', { body: child }), 'join_code_wrong');
-  assert.equal(p.code('register', { body: { ...child, code: 'nope' } }), 'join_code_wrong');
-  assert.equal(p.code('register', { body: { ...child, code: p.link, password: '12345' } }), 'invalid_password');
-  assert.equal(p.code('register', { body: { ...child, code: p.link, username: 'adi' } }), 'username_taken');
+  const child = { password: '010215', display_name: 'Tanpa Akun', group_code: 'H' };
+  const enter = (password = '010215') => p.code('login', { body: { username: 'tanpa akun', password } });
+  const requests = () => p.ok('participants', { token: p.boss }).requests;
+  assert.equal(p.code('ask_account', { body: { ...child, password: '12345' } }), 'invalid_password');
+  assert.equal(p.code('ask_account', { body: { ...child, group_code: 'Z' } }), 'request_failed');
   const before = p.ok('participants', { token: p.boss }).participants;
-  const got = p.ok('register', { body: { ...child, code: p.link, role: 'supervisor', id: 'mine', level: 'senior' } });
-  const after = p.ok('participants', { token: p.boss }).participants;
-  assert.equal(got.user.role, 'participant');
-  assert.equal(got.user.id, before.find((kid) => kid.display_name === 'Tanpa Akun').id);
-  assert.equal(after.length, before.length);
-  assert.deepEqual(after.map((kid) => kid.id), before.map((kid) => kid.id));
-  p.ok('new_join_code', { token: p.boss });
-  assert.equal(p.code('register', { body: { ...child, username: 'lain', display_name: 'Lain Lagi', code: p.link } }), 'join_code_wrong');
+  const asked = p.ask('ask_account', { body: { ...child, role: 'supervisor', id: 'mine', level: 'senior' } });
+  assert.deepEqual([asked.reply, asked.cookie], [{ ok: true }, null]);
+  assert.equal(enter(), 'not_accepted');
+  assert.equal(enter('salah1'), 'invalid_credentials', 'only who knows the password hears that it is waiting');
+  const [request] = requests();
+  assert.deepEqual(Object.keys(request).sort(), ['day', 'display_name', 'group_code', 'id']);
+  assert.equal(p.code('answer_request', { token: p.adi.token, body: { id: request.id, accept: true } }), 'forbidden');
+  const { user } = p.ok('answer_request', { token: p.boss, body: { id: request.id, accept: true } });
+  assert.deepEqual([user.role, user.id], ['participant', before.find((kid) => kid.display_name === 'Tanpa Akun').id]);
+  assert.equal(p.ok('participants', { token: p.boss }).participants.length, before.length, 'the entry on the list is used');
+  assert.equal(enter(), undefined);
+  assert.equal(p.code('answer_request', { token: p.boss, body: { id: request.id, accept: true } }), 'changed_elsewhere');
+});
+
+test('a request that is refused or belongs to somebody with an account makes nothing', () => {
+  const p = parishWithPeople();
+  const ask = (display_name) => p.ask('ask_account', { body: { display_name, group_code: 'G', password: '010215' } }).reply;
+  assert.deepEqual(ask('Adi Contoh'), ask('Orang Baru'), 'the answer does not say who has an account');
+  const [adi, baru] = p.ok('participants', { token: p.boss }).requests;
+  assert.equal(p.code('answer_request', { token: p.boss, body: { id: adi.id, accept: true } }), 'has_account');
+  p.ok('answer_request', { token: p.boss, body: { id: adi.id, accept: false } });
+  p.ok('answer_request', { token: p.boss, body: { id: baru.id, accept: false } });
+  assert.equal(p.code('login', { body: { username: 'Orang Baru', password: '010215' } }), 'invalid_credentials');
+  const { username } = p.ok('me', { token: p.boss }).user;
+  p.ok('ask_account', { body: { display_name: username, group_code: 'G', password: '010215' } });
+  const [boss] = p.ok('participants', { token: p.boss }).requests;
+  assert.equal(p.code('answer_request', { token: p.boss, body: { id: boss.id, accept: true } }), 'has_account', 'nobody gets the name of a pengurus');
+  assert.equal(p.code('login', { body: { username: 'Adi Contoh', password: 'pisang1234' } }), undefined);
+  p.sql("UPDATE tries SET count = 30 WHERE key LIKE 'ask %'");
+  assert.equal(ask('Satu Lagi').error, 'too_many_tries');
 });
 
 test('a pengurus adds a child without losing their own sign-in', () => {
   const p = parishWithPeople();
-  const got = p.ask('register', { token: p.boss, body: { username: 'baru', password: 'pisang1234', display_name: 'Baru Contoh', group_code: 'G' } });
+  const got = p.ask('register', { token: p.boss, body: { password: 'pisang1234', display_name: 'Baru Contoh', group_code: 'G' } });
   assert.equal(got.status, 200);
   assert.equal(got.cookie, null);
   assert.equal(p.ok('me', { token: p.boss }).user.username, 'kepala');
@@ -111,10 +133,10 @@ test('every action is closed to everybody it is not for', () => {
   const all = ['me', 'update_profile', 'change_password'];
   const kid = ['my_attendance', 'my_code', 'my_next_duty', 'my_service_rewards', 'see_thanks', 'claim_service_point'];
   const pic = ['my_group', 'scan_member', 'thank'];
-  const staff = ['participants', 'anomalies', 'history', 'punch', 'resolve_punch', 'read_code', 'join_code', 'new_join_code', 'mass_group_assignments', 'save_mass_group_assignment', 'save_mass_group_assignments',
-    'reset_password', 'save_acolyte_group', 'set_pic', 'import_participants', 'remove_participant', 'special_masses', 'save_special_masses', 'save_special_mass', 'set_level', 'remove_special_mass', 'service_stats',
+  const staff = ['participants', 'anomalies', 'history', 'punch', 'resolve_punch', 'read_code', 'answer_request', 'mass_group_assignments', 'save_mass_group_assignment', 'save_mass_group_assignments',
+    'reset_password', 'register', 'save_acolyte_group', 'set_pic', 'import_participants', 'remove_participant', 'special_masses', 'save_special_masses', 'save_special_mass', 'set_level', 'remove_special_mass', 'service_stats',
     'cutoff', 'quarter_plan', 'save_groups', 'move_in_term', 'save_duty', 'save_staff', 'remove_staff', 'staff_account', 'make_accounts', 'set_families'];
-  const known = new Set([...all, ...kid, ...pic, ...staff, 'login', 'register', 'setup', 'logout']);
+  const known = new Set([...all, ...kid, ...pic, ...staff, 'login', 'ask_account', 'setup', 'logout']);
   assert.deepEqual([...Object.keys(BODIES), ...READS].filter((action) => !known.has(action)), [], 'an action is missing from this test');
   const before = JSON.stringify(p.sql('SELECT * FROM parts'));
   for (const action of [...all, ...kid, ...pic, ...staff]) assert.equal(p.code(action, { body: {} }), 'login_required', action);
@@ -130,7 +152,7 @@ test('wrong input is refused, whatever its shape, and changes nothing', () => {
   const p = parishWithPeople();
   const before = JSON.stringify(p.sql('SELECT * FROM parts'));
   const junk = [null, [], 'x', 5, { participant_id: { $ne: 1 } }, { participant_id: ['a'] }, { participant_id: '<b>' }, { id: 7 }];
-  for (const action of Object.keys(BODIES).filter((one) => !['login', 'register', 'setup'].includes(one))) {
+  for (const action of Object.keys(BODIES).filter((one) => !['login', 'ask_account', 'setup'].includes(one))) {
     for (const body of junk) {
       for (const token of [p.adi.token, p.rina.token, p.boss]) {
         const { status } = p.parish.handle({ method: 'POST', action, body, params: {}, token, address: 'x' });
@@ -153,7 +175,7 @@ test('guessing a password is slowed down per phone and per account', () => {
   assert.equal(guess('9.9.9.9', 'salah', 'siti'), 'invalid_credentials');
   at(SUNDAY, '08:10');
   assert.equal(p.ask('login', { address: '9.9.9.9', body: { username: 'adi', password: 'pisang1234' } }).status, 200);
-  for (let i = 0; i < 90; i += 1) p.sql("UPDATE tries SET count = count + 1 WHERE key = 'login adi'");
+  for (let i = 0; i < 90; i += 1) p.sql("UPDATE tries SET count = count + 1 WHERE key = 'login adi_contoh'");
   // Strangers guessed a hundred times: a new address may try three more, and the child's own phone still gets in.
   for (let i = 0; i < 3; i += 1) assert.equal(guess('3.3.3.3'), 'invalid_credentials');
   assert.equal(guess('3.3.3.3', 'pisang1234'), 'too_many_tries');
@@ -268,7 +290,7 @@ test('photos: only a real JPEG, and only for the child, their PIC and pengurus',
   const jpeg = `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64')}`;
   for (const bad of ['data:text/html;base64,PGI+', `data:image/jpeg;base64,${Buffer.from('<svg>').toString('base64')}`, 'https://example.com/a.jpg', 'javascript:1']) assert.equal(p.code('update_profile', { token: p.adi.token, body: { profile_photo: bad } }), 'photo_invalid', bad);
   const { user } = p.ok('update_profile', { token: p.adi.token, body: { profile_photo: jpeg, display_name: 'Lain', username: 'kepala', role: 'supervisor' } });
-  assert.deepEqual([user.display_name, user.username, user.role], ['Adi Contoh', 'adi', 'participant']);
+  assert.deepEqual([user.display_name, user.username, user.role], ['Adi Contoh', 'adi_contoh', 'participant']);
   const params = Object.fromEntries(new URL(user.profile_photo, 'http://x').searchParams);
   const see = (token) => p.ask('photo', { params, token, method: 'GET' });
   for (const token of [p.adi.token, p.rina.token, p.boss]) assert.equal(see(token).file[0], 0xff);
@@ -284,7 +306,7 @@ test('a restart loses nothing, and a failed request leaves nothing half done', (
   p.ok('save_mass_group_assignment', { token: p.boss, body: { day: '2027-04-04', mass_session: 'sun_0800_yakobus', group_code: 'H' } });
   const [ayu] = p.ok('quarter_plan', { token: p.boss }).staff;
   p.ok('save_duty', { token: p.boss, body: { duty: { '2027-01-10|sun_0800_yakobus': [ayu.id, ''] }, absences: { '2027-01-09': [ayu.id] } } });
-  const asked = (one) => ['participants', 'history', 'quarter_plan', 'mass_group_assignments', 'join_code', 'service_stats', 'anomalies'].map((action) => JSON.stringify(one.ok(action, { token: p.boss })));
+  const asked = (one) => ['participants', 'history', 'quarter_plan', 'mass_group_assignments', 'service_stats', 'anomalies'].map((action) => JSON.stringify(one.ok(action, { token: p.boss })));
   const again = open(p.file);
   assert.deepEqual(asked(again), asked(p));
   assert.equal(again.ok('scan_member', { token: p.rina.token, body: { code: p.qr(p.adi) } }).is_new, false);
@@ -335,18 +357,19 @@ test('nobody can fill the database: sign-ins, password changes, wrong guesses an
   const p = parishWithPeople();
   const rows = () => p.sql('SELECT count(*) AS n FROM sessions WHERE user_id = ?', p.adi.id)[0].n;
   const answers = Array.from({ length: 41 }, () => p.code('login', { address: '5.5.5.5', body: { username: 'adi', password: 'pisang1234' } }));
-  assert.equal(answers.filter((one) => !one).length, 40);
+  assert.equal(answers.filter((one) => !one).length, 39, 'forty a day, one was used above');
   assert.equal(answers[40], 'too_many_tries');
   assert.equal(rows(), 10);
-  p.sql("UPDATE tries SET count = 30 WHERE key = 'in siti'");
+  p.sql("UPDATE tries SET count = 30 WHERE key = 'in siti_contoh'");
   for (let i = 0; i < 30; i += 1) p.ok('change_password', { token: p.siti.token, body: { old_password: i % 2 ? 'mangga5678' : 'pisang1234', password: i % 2 ? 'pisang1234' : 'mangga5678' } });
   assert.equal(p.code('change_password', { token: p.siti.token, body: { old_password: 'pisang1234', password: 'mangga5678' } }), 'too_many_tries');
   p.code('login', { address: '6.6.6.6', body: { username: 'budi', password: 'salah' } });
   p.sql("UPDATE tries SET count = 1000 WHERE key LIKE 'day %'");
   assert.equal(p.code('login', { address: '6.6.6.6', body: { username: 'budi', password: 'pisang1234' } }), 'too_many_tries');
-  p.sql("UPDATE tries SET count = 500 WHERE key = 'accounts'");
-  const kid = { username: 'baru', password: 'pisang1234', display_name: 'Baru Contoh', group_code: 'H' };
-  assert.equal(p.code('register', { address: '7.7.7.7', body: { ...kid, code: p.link } }), 'too_many_tries');
+  const kid = { password: 'pisang1234', display_name: 'Baru Contoh', group_code: 'H' };
+  p.ok('ask_account', { address: '7.7.7.7', body: kid });
+  p.sql("UPDATE tries SET count = 200 WHERE key = 'asks'");
+  assert.equal(p.code('ask_account', { address: '7.7.7.8', body: kid }), 'too_many_tries');
   assert.equal(p.code('register', { token: p.boss, body: kid }), undefined);
 });
 
@@ -367,13 +390,12 @@ test('a new setup code replaces a lost first account, an old one never works aga
   assert.equal(later.handle({ method: 'POST', action: 'login', body: { username: 'kepala', password: STAFF_PASSWORD } }).reply.error, 'invalid_credentials');
 });
 
-test('one word of a name does not open somebody else\'s entry; everybody picks any 6 characters', () => {
+test('everybody picks any 6 characters', () => {
   const p = parishWithPeople();
-  const join = (display_name, password = 'pisang1234', username = 'tanpa') => p.code('register', { body: { username, password, display_name, group_code: 'H', code: p.link } });
-  for (const vague of ['Tanpa', 'Tanpa Tanpa', ' akun  AKUN ']) assert.equal(join(vague), 'name_not_unique', vague);
+  const join = (display_name, password) => p.code('register', { token: p.boss, body: { password, display_name, group_code: 'H' } });
   assert.equal(join('Tanpa Akun', '01021'), 'invalid_password');
   assert.equal(join('Tanpa Akun', '010215'), undefined);
-  assert.equal(p.code('login', { body: { username: 'tanpa', password: '010215' } }), undefined);
+  assert.equal(p.code('login', { body: { username: 'Tanpa Akun', password: '010215' } }), undefined);
   let old_password = 'pisang1234';
   for (const password of ['111111', 'qwerty', 'adi123', '!!!!!!']) {
     assert.equal(p.code('change_password', { token: p.adi.token, body: { old_password, password } }), undefined, password);
@@ -394,7 +416,7 @@ test('ready accounts: the whole list at once, in the kelompok of the list, and n
   assert.deepEqual([child.role, child.group_code, child.username], ['participant', 'H', 'tanpa_akun']);
   assert.equal(enter('Ayu', '020210').user.role, 'supervisor');
   assert.equal(enter('Adi Contoh', '030312').error, 'invalid_credentials', 'the first password stays');
-  assert.equal(enter('Adi Contoh', 'pisang1234').user.username, 'adi');
+  assert.equal(enter('Adi Contoh', 'pisang1234').user.username, 'adi_contoh');
   assert.equal(p.code('make_accounts', { token: p.boss, body: { people: [{ name: 'Tanpa Akun', password: '123' }] } }), 'invalid_password');
 });
 
@@ -426,11 +448,11 @@ test('one IPv6 phone cannot pose as many', () => {
 
 test('the last doors: no accounts before the first pengurus, no free password checks, an end to guessing from everywhere', () => {
   const empty = open();
-  assert.equal(empty.code('register', { body: { username: 'adi', password: 'pisang1234', display_name: 'Adi Contoh', group_code: 'H', code: '' } }), 'join_code_wrong');
+  assert.equal(empty.code('register', { body: { password: 'pisang1234', display_name: 'Adi Contoh', group_code: 'H' } }), 'login_required');
   const p = parishWithPeople();
   assert.equal(p.code('change_password', { token: p.adi.token, body: { old_password: 'salah', password: 'x' } }), 'invalid_password');
   p.code('login', { address: '8.8.8.8', body: { username: 'adi', password: 'salah' } });
-  p.sql("UPDATE tries SET count = 2500 WHERE key = 'all adi'");
+  p.sql("UPDATE tries SET count = 2500 WHERE key = 'all adi_contoh'");
   assert.equal(p.code('login', { address: '8.8.4.4', body: { username: 'adi', password: 'pisang1234' } }), 'too_many_tries');
   p.code('login', { address: '8.8.8.8', body: { username: 'kepala', password: 'salah' } });
   assert.equal(p.sql("SELECT count(*) AS n FROM tries WHERE key = 'all kepala'")[0].n, 0);

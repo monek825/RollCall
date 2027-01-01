@@ -2,13 +2,13 @@ import { api, hasToken, setToken, TOKEN_KEY } from './api.js';
 import { demoEnabled } from './demo.js';
 import { errorText, esc, firstName, plainLogin, toUsername } from './text.js';
 import { icon } from './art.js';
-import { avatar, closeSheet, hideToast, openSheet, showProblem, showTabs, toast } from './ui.js';
+import { avatar, closeSheet, hideToast, markTab, openSheet, showProblem, showTabs, toast } from './ui.js';
 import { childScreen, claimStars, drawQr, loadChild, myTitle, resetChild, tabsFor, thanksSeen } from './child.js';
 import { picActions } from './pic.js';
-import { createAccount, loginActions, loginForms } from './logins.js';
+import { loginActions, loginForms } from './logins.js';
 import { isLive, listen, stopListening } from './live.js';
 import { GROUPS } from './schedule.js';
-import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorInputs, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, resetCoordinator, resetFilters, saveGroup, saveLevel, addGroupOfficers } from './coordinator.js';
+import { connect, COORDINATOR_TABS, coordinatorActions, coordinatorForms, coordinatorInputs, coordinatorScreen, filterNames, loadCoordinator, pickDay, pickGroup, requestCount, resetCoordinator, resetFilters, saveGroup, saveLevel, addGroupOfficers } from './coordinator.js';
 import { readPhoto } from './photo.js';
 
 const REFRESH_MS = 60000;
@@ -16,7 +16,7 @@ const QR_REFRESH_MS = 15000;
 const MIN_PASSWORD = 6;
 const CHANGE_WAIT_MS = 1500;
 const app = document.getElementById('app');
-// The links pengurus share: #daftar=code makes a child's account, #mulai=code the very first pengurus.
+// #daftar opens the form for a new child, #mulai=code makes the very first pengurus.
 const invite = new URLSearchParams(location.hash.slice(1));
 let state = { user: null, tab: 'home', name: '', error: '', sending: false, joining: invite.has('daftar') };
 
@@ -24,7 +24,6 @@ const isCoordinator = () => state.user?.role === 'supervisor';
 
 // --- screens ---
 
-const canJoin = () => demoEnabled() || invite.has('daftar');
 const startScreen = () => `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt=""></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
     <div id="gate"><form data-form="start" novalidate><h1>Akun pengurus pertama</h1>
     <label>Nama masuk<input name="name" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
@@ -37,19 +36,19 @@ function loginScreen() {
   if (invite.has('mulai')) return startScreen();
   const demo = demoEnabled() ? '<div class="demo"><button type="button" class="plain" data-do="demo" data-id="siti">Contoh Siti</button><button type="button" class="plain" data-do="demo" data-id="pic">Contoh PIC</button><button type="button" class="plain" data-do="demo" data-id="pengurus">Contoh Pengurus</button></div>' : '';
   return `<main class="screen login"><div class="gate"><img class="church" src="./img/altar.webp" alt="" fetchpriority="high"></div><img class="crest" src="./img/crest.png" width="360" height="366" alt="Misdinar Santo Rafael, Paroki Kelapa Gading">
-    ${canJoin() ? `<div class="switch" role="group" aria-label="Masuk atau buat akun">${[['', 'Masuk'], ['join', 'Buat akun']].map(([key, label]) => (
-    `<button type="button" data-do="gate" data-id="${key}" data-key="gate-${key}" aria-pressed="${state.joining === !!key}"><span>${label}</span></button>`)).join('')}</div>` : ''}
+    <div class="switch" role="group" aria-label="Masuk atau buat akun">${[['', 'Masuk'], ['join', 'Buat akun']].map(([key, label]) => (
+    `<button type="button" data-do="gate" data-id="${key}" data-key="gate-${key}" aria-pressed="${state.joining === !!key}"><span>${label}</span></button>`)).join('')}</div>
     <div id="gate">${gateForm()}</div>${demo}</main>`;
 }
 
 const gateError = () => (state.error ? `<p class="error" role="alert">${esc(state.error)}</p>` : '');
 const passwordField = (label, autocomplete) => `<label>${label}<span class="secret"><input name="password" type="password" autocomplete="${autocomplete}" autocapitalize="none" spellcheck="false"><button type="button" data-do="peek" aria-label="Lihat sandi">${icon('eye')}</button></span></label>`;
 const gateForm = () => (state.joining ? joinForm() : loginForm());
-const joinForm = () => `<form data-form="join" novalidate>${gateError()}
+const joinForm = () => `<form data-form="join" novalidate><p class="hint">Khusus anak baru</p>${gateError()}
     <label>Nama lengkap<input name="name" maxlength="64" autocomplete="name" autocapitalize="words" spellcheck="false" value="${esc(state.name)}"></label>
     <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label>
     ${passwordField(`Buat sandi, minimal ${MIN_PASSWORD} huruf atau angka`, 'new-password')}
-    <button class="big">Buat akun</button></form>`;
+    <button class="big">Minta akun</button></form>`;
 const loginForm = () => `<form data-form="login" novalidate>
     <label>Nama lengkap<input name="name" maxlength="64" autocomplete="username" autocapitalize="words" spellcheck="false" value="${esc(state.name)}"></label>
     ${passwordField('Sandi', 'current-password')}${gateError()}
@@ -109,6 +108,7 @@ function render() {
   if (!user) draw(loginScreen());
   else draw(isCoordinator() ? coordinatorScreen(tab, meScreen()) : childScreen(tab, meScreen(), user));
   showTabs(user && (isCoordinator() ? COORDINATOR_TABS : tabsFor(user)), tab);
+  if (isCoordinator()) markTab('kids', requestCount());
   const search = app.querySelector('.search');
   if (search?.value) filterNames(search.value);
   if (!active) return;
@@ -219,7 +219,7 @@ async function startParish(form) {
   }
 }
 
-/** A child makes their own account. It is always a child's account: a coordinator makes somebody PIC. */
+/** A new child asks for an account. It works once a pengurus has said yes. */
 async function join(form) {
   const name = form.elements.name.value.trim().replace(/\s+/g, ' ');
   const group = form.elements.group.value;
@@ -230,18 +230,13 @@ async function join(form) {
   const button = form.querySelector('.big');
   button.disabled = true;
   try {
-    const { token, user } = await createAccount({ name, group, password, code: invite.get('daftar') || '' });
-    setToken(token);
+    await api('ask_account', { body: { display_name: name, group_code: group, password } });
     forgetInvite();
-    await enter(user);
-    openSheet('Akun jadi', `<h2>Akunmu jadi!</h2><dl class="login-card"><div><dt>Nama masuk</dt><dd>${esc(plainLogin(user.username))}</dd></div></dl>
-      <p class="hint">Ingat nama ini dan sandimu</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
+    showGate(false);
+    openSheet('Terkirim', `<h2>Terkirim!</h2><p class="hint">Tunggu pengurus terima akunmu, lalu masuk pakai nama dan sandimu</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
   } catch (error) {
     button.disabled = false;
-    const isOldLink = error.code === 'join_code_wrong';
-    const field = { name_not_unique: 'name', has_account: 'name', join_code_wrong: 'password' }[error.code];
-    if (field) showProblem(form, field, errorText(isOldLink ? { code: 'join_code_old' } : error));
-    else toast(errorText(error), { error: true });
+    toast(errorText(error), { error: true });
   }
 }
 

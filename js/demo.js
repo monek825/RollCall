@@ -4,7 +4,7 @@ import { SAMPLE_KIDS, SAMPLE_LEVELS, sampleCrowd, sampleStaff } from './demo-sam
 import { ActionError, createActions } from './actions.js';
 import { qrText, readQr } from './qr.js';
 
-const KEY = 'rollcall.demo-v7';
+const KEY = 'rollcall.demo-v8';
 const iso = (ms) => new Date(ms).toISOString();
 
 export function demoEnabled() {
@@ -54,6 +54,7 @@ function seed() {
     staff: sampleStaff(),
     duty: {},
     absences: {},
+    requests: [{ id: 'demo-ask', display_name: 'Gita Anggrek', group_code: 'H', password: 'contoh123', day: today }],
   };
 }
 
@@ -80,7 +81,7 @@ function save(data) {
 // Passwords of made-up people stay readable here, and the QR is not signed. The real server does both properly.
 const { run } = createActions({
   save,
-  passwords: { hash: (text) => text, matches: (user, text) => !!user?.username && user.password === text, isSame: (a, b) => a === b },
+  passwords: { hash: (text) => text, matches: (user, text) => !!user?.username && user.password === text },
   codes: { write: qrText, read: readQr },
   keepPhoto: (user, photo) => photo,
   isSample: true,
@@ -90,6 +91,5 @@ export async function demoApi(action, { body, params, token } = {}) {
   const db = load();
   const user = db.users.find((u) => u.id === token);
   const reply = run(action, { db, user, body, params });
-  const isNewHere = action === 'login' || (action === 'register' && user?.role !== 'supervisor');
-  return isNewHere ? { ...reply, token: reply.user.id } : reply;
+  return action === 'login' ? { ...reply, token: reply.user.id } : reply;
 }

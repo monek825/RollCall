@@ -9,7 +9,7 @@ const COOKIE = '__Host-misdinar';
 const MAX_BODY = 400000;
 const PHONES_PER_USER = 6;
 // These check a password, which is slow on purpose, so a flood of them stops here and never reaches the data.
-const SLOW = new Set(['login', 'register', 'setup']);
+const SLOW = new Set(['login', 'ask_account', 'setup']);
 const HEADERS = {
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',

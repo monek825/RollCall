@@ -1,9 +1,8 @@
-// Accounts: easy passwords, the card to copy them from, the link for new accounts and changing your own password.
+// Accounts: easy passwords, the card to copy them from and changing your own password.
 import { api } from './api.js';
 import { icon } from './art.js';
-import { errorText, esc, firstName, plainLogin, toUsername } from './text.js';
+import { errorText, esc, firstName, plainLogin } from './text.js';
 import { closeSheet, openSheet, showProblem, toast } from './ui.js';
-import { qrPicture } from './qr.js';
 
 const WORDS = ['kucing', 'kelinci', 'mangga', 'pisang', 'bintang', 'pelangi', 'gajah', 'jerapah', 'semangka', 'kereta', 'lumba', 'matahari',
   'payung', 'sepeda', 'kelapa', 'jeruk', 'melon', 'kura', 'panda', 'singa', 'zebra', 'awan', 'ombak', 'gunung'];
@@ -17,39 +16,6 @@ export function easyPassword(words = 1) {
 export const loginCard = (name, username, password) => openSheet('Tulis ini', `<h2>Tulis untuk ${esc(firstName(name))}</h2>
   <dl class="login-card"><div><dt>Nama masuk</dt><dd>${esc(plainLogin(username))}</dd></div><div><dt>Sandi</dt><dd>${esc(password)}</dd></div></dl>
   <p class="hint">Sandi hanya muncul sekali</p><button type="button" class="big" data-do="close-sheet">Sudah ditulis</button>`);
-
-/** Makes a child's account under the first free login name. The reply is signed in as that child, unless a pengurus asked. */
-export async function createAccount({ name, group, password, code }) {
-  const base = toUsername(firstName(name)).padEnd(3, '0');
-  const choices = [base, toUsername(name), ...[2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${base.slice(0, 30)}${n}`)];
-  for (const username of new Set(choices.filter((choice) => choice.length >= 3))) {
-    try {
-      return await api('register', { body: { username, password, display_name: name, group_code: group, code } });
-    } catch (error) {
-      if (error.code !== 'username_taken') throw error;
-    }
-  }
-  throw Object.assign(new Error('username_taken'), { code: 'username_taken' });
-}
-
-// --- the link for new accounts ---
-
-const linkOf = (code) => `${location.origin}${location.pathname}#daftar=${code}`;
-let link = '';
-async function linkSheet(reply) {
-  link = linkOf((await reply).code);
-  const picture = await qrPicture(link);
-  openSheet('Link daftar', `<h2>Buat akun lewat link ini</h2><span class="qr-card"><img class="qr" src="${picture}" width="240" height="240" alt="QR link daftar"></span>
-    <button type="button" class="big" data-do="share-link">Bagikan link</button><button type="button" class="big quiet" data-do="new-link">Ganti link</button>`);
-}
-async function shareLink() {
-  if (navigator.share) {
-    await navigator.share({ title: 'Misdinar St. Rafael', url: link }).catch((error) => { if (error.name !== 'AbortError') throw error; });
-    return;
-  }
-  await navigator.clipboard.writeText(link);
-  toast('Link disalin');
-}
 
 // --- your own password ---
 
@@ -72,11 +38,6 @@ async function changePassword(form) {
 }
 
 export const loginActions = {
-  'join-link': () => linkSheet(api('join_code')),
-  'new-link': () => openSheet('Ganti link', `<h2>Ganti link?</h2><p class="hint">Link lama tidak bisa dipakai lagi</p>
-    <button type="button" class="big" data-do="new-link-yes">Ya, ganti</button><button type="button" class="big quiet" data-do="join-link">Tidak</button>`),
-  'new-link-yes': () => linkSheet(api('new_join_code', { body: {} })),
-  'share-link': shareLink,
   password: passwordSheet,
 };
 export const loginForms = { password: changePassword };

@@ -12,10 +12,10 @@ const DAY_MS = 86400000;
 const STATUS = { login_required: 401, forbidden: 403, too_many_tries: 429 };
 const JPEG = /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/;
 // All phones in the church may share one address, so the limits per address are wide and the ones per account narrow.
-const ACCOUNTS_PER_HOUR = 300;
-const ACCOUNTS_PER_DAY = 500;
+const ASKS_PER_HOUR = 30;
+const ASKS_PER_DAY = 200;
 const FREE_TRIES = 3;
-const GUESS_ERRORS = new Set(['invalid_credentials', 'incorrect_password', 'join_code_wrong', 'setup_code_wrong']);
+const GUESS_ERRORS = new Set(['invalid_credentials', 'incorrect_password', 'setup_code_wrong']);
 
 /**
  * Wrong guesses as [key, most, for how long, own]. Any full one stops the action before a password is even checked.
@@ -31,14 +31,13 @@ function limitsFor(action, body, user, place, isChild) {
     return isChild ? [...limits, [`all ${name}`, 2500, DAY_MS]] : limits;
   }
   if (action === 'change_password' && user) return [[`old ${user.id}`, 10, quarter]];
-  if (action === 'register' && user?.role !== 'supervisor') return [[`link ${place}`, 60, quarter]];
   return action === 'setup' ? [[`setup ${place}`, 10, quarter]] : [];
 }
 
 /** What succeeds but costs a lot, such as checking a password, is counted too: it may not eat the day's room in the database. */
 function quotaFor(action, body, user, place) {
   if (action === 'login') return [[`in ${body.username}`, 40, DAY_MS]];
-  if (action === 'register' && user?.role !== 'supervisor') return [[`accounts ${place}`, ACCOUNTS_PER_HOUR, 60 * MINUTE_MS], ['accounts', ACCOUNTS_PER_DAY, DAY_MS]];
+  if (action === 'ask_account') return [[`ask ${place}`, ASKS_PER_HOUR, 60 * MINUTE_MS], ['asks', ASKS_PER_DAY, DAY_MS]];
   return user && (action === 'change_password' || action === 'update_profile') ? [[`own ${user.id}`, 30, DAY_MS]] : [];
 }
 
@@ -94,7 +93,7 @@ export function createParish({ sql, atomic, setupCode = '', notify = () => {}, d
     sql('INSERT INTO photos (user_id, version, data) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET version = excluded.version, data = excluded.data', user.id, version, data);
     return `/functions/v1/app?action=photo&id=${user.id}&v=${version}`;
   }
-  const passwords = { hash: hashPassword, matches: matchesPassword, isSame };
+  const passwords = { hash: hashPassword, matches: matchesPassword };
   const { run } = createActions({ save, passwords, codes: qrCodes(secretOf(sql, 'qr')), keepPhoto });
 
   /**
@@ -112,7 +111,7 @@ export function createParish({ sql, atomic, setupCode = '', notify = () => {}, d
     needPassword(cleaned.password);
     const user = { id: crypto.randomUUID(), display_name: 'Pengurus', role: 'supervisor', ...first, username: cleaned.username, password: hashPassword(cleaned.password) };
     sql("INSERT INTO secrets (name, value) VALUES ('setup_used', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", mark);
-    save({ ...db, users: [...db.users.filter((one) => one !== first), user], join_code: db.join_code || randomBytes(12).toString('hex') });
+    save({ ...db, users: [...db.users.filter((one) => one !== first), user] });
     return { user: publicUser(user) };
   }
 
@@ -141,7 +140,7 @@ export function createParish({ sql, atomic, setupCode = '', notify = () => {}, d
     }
     const reply = action === 'setup' ? setup(body) : run(action, { db, user, body, params });
     const parts = store(session?.hash);
-    const isNewHere = action === 'login' || action === 'setup' || (action === 'register' && user?.role !== 'supervisor');
+    const isNewHere = action === 'login' || action === 'setup';
     if (isNewHere) return { reply, parts, cookie: { token: sessions.open(reply.user), seconds: sessions.seconds(reply.user.role) } };
     const renew = action === 'me' && sessions.extend(session, user.role);
     return { reply, parts, cookie: renew ? { seconds: sessions.seconds(user.role) } : null };

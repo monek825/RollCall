@@ -8,8 +8,9 @@ const LISTS = {
   specials: (row) => row.id,
   terms: (row) => row.from,
   staff: (row) => row.id,
+  requests: (row) => row.id,
 };
-const VALUES = { overrides: {}, duty: {}, absences: {}, groups_since: '', join_code: '' };
+const VALUES = { overrides: {}, duty: {}, absences: {}, groups_since: '' };
 
 export const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS parts (kind TEXT NOT NULL, key TEXT NOT NULL, data TEXT NOT NULL, UNIQUE (kind, key))',

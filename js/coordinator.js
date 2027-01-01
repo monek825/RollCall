@@ -7,8 +7,8 @@ import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName, plainLogin } from './text.js';
 import { byLevel, feastOf, levelPage, massChips, officersPage, specialList } from './special.js';
 import { connectPlan, editTimes, forgetPlan, planActions, planForms } from './plan.js';
-import { LEVELS, listProblem, parseList, sameName } from './people.js';
-import { createAccount, easyPassword, loginCard } from './logins.js';
+import { LEVELS, listProblem, parseList, sameName, similarAccounts } from './people.js';
+import { easyPassword, loginCard } from './logins.js';
 import { connectBook, EMPTY_BOOK } from './book.js';
 import { ROTA_STEP, rotaActions, rotaPage } from './rota.js';
 import { guardActions, guardForms, guardInputs, guardPage } from './guard.js';
@@ -106,7 +106,7 @@ export async function loadCoordinator() {
       return;
     }
     const overrides = Object.fromEntries((rota.assignments || []).map((a) => [slotKey(a.day, a.mass_session), a.group_code]));
-    update({ kids: roster.participants || [], open, overrides, stats, ...book, failed: false });
+    update({ kids: roster.participants || [], requests: roster.requests || [], open, overrides, stats, ...book, failed: false });
   } catch (error) {
     if (run === loadRun) update({ failed: true });
     throw error;
@@ -385,13 +385,34 @@ async function pickPeriod(period) {
 const groupSelect = (input, current, none, attrs = '') => `<select data-input="${input}" data-key="${input}" aria-label="Kelompok" ${attrs}><option value="">${none}</option>${GROUPS.map((g) => (
   `<option value="${g}"${g === current ? ' selected' : ''}>Kelompok ${g}</option>`)).join('')}</select>`;
 
+export const requestCount = () => (data.requests || []).length;
+const requestList = () => (requestCount() ? `<section class="level"><h2>Minta akun</h2><div class="people">${data.requests.map((asked) => personRow(asked, `data-do="request" data-key="request-${esc(asked.id)}"`, { note: `Kelompok ${asked.group_code}` })).join('')}</div></section>` : '');
+function requestSheet(id) {
+  const asked = data.requests.find((one) => one.id === id);
+  const [same] = similarAccounts(data.kids, asked.display_name);
+  const isTaken = same && sameName(same.display_name) === sameName(asked.display_name);
+  openSheet('Minta akun', `${avatar(asked, 'xl')}<h2>${esc(asked.display_name)}</h2><p class="hint">Kelompok ${esc(asked.group_code)}</p>
+    ${same ? `<p class="error">${esc(same.display_name)} sudah punya akun. Lupa sandi? Beri sandi baru.</p><button type="button" class="big" data-do="request-same" data-id="${esc(same.id)}">Buka ${esc(firstName(same.display_name))}</button>` : ''}
+    ${isTaken ? '' : `<button type="button" class="big${same ? ' quiet' : ''}" data-do="request-yes" data-id="${esc(id)}">Terima</button>`}<button type="button" class="big quiet" data-do="request-no" data-id="${esc(id)}">Tolak</button>`);
+}
+async function answerRequest(id, accept) {
+  const asked = data.requests.find((one) => one.id === id);
+  try {
+    await api('answer_request', { body: { id, accept } });
+    toast(`${firstName(asked.display_name)} ${accept ? 'diterima' : 'ditolak'}`);
+  } finally {
+    closeSheet();
+    await loadCoordinator();
+  }
+}
+
 function kids() {
   if (data.leveling) return levelPage(data.leveling.level, data.leveling.order.map(kidById).filter(Boolean), data.kids, searchBox(), NOT_FOUND);
   if (!data.kids.length) return startHere();
   // The others are in the page but hidden, so the search finds everybody.
   const isOther = (kid) => data.group && kid.group_code !== data.group;
   return `${head('Anak', '', `<button type="button" class="round add" data-do="new-kid" aria-label="Tambah anak">${icon('plus')}</button>`)}
-    <div class="pad">${groupSelect('group', data.group, 'Semua')}${searchBox()}
+    <div class="pad">${requestList()}${groupSelect('group', data.group, 'Semua')}${searchBox()}
     <button type="button" class="big quiet" data-do="levels" data-id="senior" data-key="levels">Atur senior dan PMB</button>
     ${byLevel(data.kids, (kid) => personRow(kid, `data-do="kid" data-key="kid-${esc(kid.id)}"${isOther(kid) ? ' data-other hidden' : ''}`, { note: [kid.group_code && `Kelompok ${kid.group_code}`, kid.role === 'pic' && 'PIC'].filter(Boolean).join(', ') }))}
     ${data.kids.every(isOther) ? '<p class="hint">Belum ada anak</p>' : ''}${NOT_FOUND}</div>`;
@@ -465,7 +486,7 @@ async function removeKid(id) {
 const newKidSheet = () => openSheet('Anak baru', `<h2>Anak baru</h2><form data-form="new-kid" novalidate>
   <label>Nama<input name="name" maxlength="64" autocomplete="off" autofocus></label>
   <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label><button class="big">Tambah</button></form>
-  <button type="button" class="plain" data-do="join-link">Link daftar</button><button type="button" class="plain" data-do="paste-kids">Tempel daftar</button>`);
+  <button type="button" class="plain" data-do="paste-kids">Tempel daftar</button>`);
 
 const ACCOUNTS_AT_ONCE = 5;
 const pasteSheet = () => openSheet('Tempel daftar', `<h2>Tempel daftar</h2><form data-form="paste-kids" novalidate>
@@ -540,7 +561,7 @@ async function createKid(form) {
   button.disabled = true;
   try {
     const password = easyPassword();
-    const { user } = await createAccount({ name, group, password });
+    const { user } = await api('register', { body: { display_name: name, group_code: group, password } });
     // The password is shown first: it must not be lost if saving the group fails.
     loginCard(name, user.username, password);
     await api('save_acolyte_group', { body: { participant_id: user.id, group_code: group } });
@@ -601,6 +622,10 @@ export const coordinatorActions = {
   'add-lost': ({ group }) => addLost(group),
   'skip-lost': nextLost,
   'new-kid': newKidSheet,
+  request: ({ id }) => requestSheet(id),
+  'request-same': ({ id }) => kidSheet(id),
+  'request-yes': ({ id }) => answerRequest(id, true),
+  'request-no': ({ id }) => answerRequest(id, false),
 };
 
 /** A search or a full list opened on one tab must not follow the coordinator to the next. */

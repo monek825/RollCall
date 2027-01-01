@@ -10,12 +10,13 @@ Every request is `/functions/v1/app?action=...`. Reading is a GET, everything el
 |---|---|---|---|
 | `setup` | whoever has `SETUP_CODE` | `code`, `username`, `password` | Makes the first pengurus. Every code works once; a new code replaces that account |
 | `login` | everybody | `username`, `password` | One error for a wrong name and a wrong password |
-| `register` | whoever has the link, or a pengurus | `username`, `password`, `display_name`, `group_code`, `code` | Always a `participant`. A name on the list takes over that entry; one word of it is not enough (`name_not_unique`) |
+| `ask_account` | everybody | `display_name`, `group_code`, `password` | Asks for an account. Nothing exists until a pengurus accepts, and the reply never says who is on the list |
+| `answer_request` | supervisor | `id`, `accept` | Yes makes the account, no takes the request away. `participants` also sends the open `requests` |
+| `register` | supervisor | `display_name`, `group_code`, `password` | Adds a child. A name on the list takes over that entry |
 | `change_password` | signed in | `old_password`, `password` | Signs out every other phone of that account |
 | `reset_password` | supervisor | `participant_id`, `password` | Children only. Signs the child out everywhere |
 | `make_accounts` | supervisor | `people`: at most 10 of `name`, `password` | Accounts for children and pengurus already on the list. Whoever has one keeps it. Names it does not know come back in `unknown` |
 | `staff_account` | supervisor | `id` of the staff name, `password` | Makes the account of a pengurus or gives a new password |
-| `join_code`, `new_join_code` | supervisor | none | The code in the link for new accounts |
 | `my_code` | participant, pic | none | The signed QR text, good for two minutes |
 | `read_code` | supervisor | `code` | Whose QR it is |
 

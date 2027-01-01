@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
-const { hasAccount, listProblem, matchRoster, parseList, whoLogsIn } = await import('../js/people.js');
+const { similarAccounts, listProblem, matchRoster, parseList, whoLogsIn } = await import('../js/people.js');
 
 test('reads a pasted list', () => {
   const { participants: list } = parseList('# note\nlost line\nKELOMPOK A\n1. Ana  Putri\n2 Budi\n\nKelompok N\nCici\nKelompok Z\nNobody');
@@ -46,7 +46,8 @@ test('finds a child on the list by part of the name', () => {
   assert.equal(matchRoster(listed, 'Siti', 'C').length, 0, 'wrong kelompok, one word');
   assert.equal(matchRoster([{ id: 'm', display_name: 'Maria', group_code: 'A' }], 'Maria Angela Putri', 'A').length, 0, 'an entry of one word is not given to a longer name');
   assert.equal(matchRoster(listed, 'Siti Contoh Lestari', 'B')[0].id, '1', 'longer than on the list');
-  assert.deepEqual([['Tono Contoh', 'B'], ['Tono Contoh Jaya', 'D'], ['Tono', 'B'], ['Tono Tono', 'B'], ['Rudi Baru', 'B'], ['Tono Contoh', 'D']].map(([name, group]) => hasAccount(listed, name, group)), [true, true, false, false, false, false]);
+  const similar = (name) => similarAccounts(listed, name).map((kid) => kid.id).join();
+  assert.deepEqual(['Tono Contoh', 'contoh tono jaya baru', 'Tono', 'Rudi', 'Rudi Baru', 'Siti Contoh', 'Tono Lain'].map(similar), ['2', '2', '', '3', '', '', '']);
   assert.equal(matchRoster(users, '  ', 'L').length, 0);
 });
 

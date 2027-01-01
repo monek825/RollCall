@@ -46,6 +46,12 @@ export function showTabs(tabs, current) {
   }
   moveLine();
 }
+/** A number on a tab: something is waiting there. */
+export function markTab(key, count) {
+  const tab = nav.querySelector(`[data-id="${key}"]`);
+  tab?.querySelector('.count')?.remove();
+  if (count) tab?.insertAdjacentHTML('beforeend', `<b class="count">${count}<span class="sr"> menunggu</span></b>`);
+}
 const hasMouse = matchMedia('(hover: hover)');
 nav.addEventListener('pointerover', (event) => { if (hasMouse.matches && event.pointerType === 'mouse') moveLine(event.target.closest('button') || undefined); });
 nav.addEventListener('pointerleave', () => moveLine());

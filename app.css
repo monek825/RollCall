@@ -101,6 +101,7 @@ button.star-big:active .icon { transform: scale(.94); }
 .tabs .icon { transition: transform .38s var(--spring); }
 .tabs [aria-current] .icon { animation: hop .45s var(--out); }
 .tabs::after { content: ''; position: absolute; left: -50px; top: calc(var(--tabs) - 11px); width: 100px; height: 3px; background: var(--blue); pointer-events: none; transform: translateX(var(--line-x, -100px)) scaleX(var(--line-w, 0)); transition: transform .38s var(--hanz); }
+.tabs .count { position: absolute; top: 8px; left: calc(50% + 6px); min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #b3261e; color: #fff; font-size: .875rem; line-height: 22px; text-align: center; }
 .tabs .has-ripple::before { content: ''; position: absolute; left: var(--ripple-x); top: var(--ripple-y); width: 8px; height: 8px; margin: -4px; border-radius: 50%; pointer-events: none; animation: ripple .48s var(--hanz) both; }
 @media (hover: hover) { .tabs button:hover { color: var(--blue); } .tabs button:hover .icon { transform: translateY(-4px); } }
 @keyframes hop { 40% { transform: translateY(-7px) scale(1.12); } }

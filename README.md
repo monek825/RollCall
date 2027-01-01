@@ -41,8 +41,8 @@ npx wrangler@4.177.0 secret put SETUP_CODE   # a random code of 20 characters or
 
 Then open `https://<address>/#mulai=<SETUP_CODE>` once. It makes the first pengurus, who picks the password. After that:
 
-1. Anak, plus, Tempel daftar: paste the list of children, kakak adik and pengurus.
-2. Anak, plus, Link daftar: share the link or its QR. Children make their own account with it. Ganti link stops the old one.
+1. Anak, plus, Tempel daftar: paste the list of children, kakak adik and pengurus. With a part `Akun` (one `Name ddmmyy` per line) everybody named there gets a ready account.
+2. A new child presses Buat akun on the login page. Nothing exists yet: the pengurus see a number on Anak and press Terima or Tolak.
 3. Jadwal, Jaga, the people button: Buat akun for each other pengurus.
 
 **Lost the first account?** Set a new `SETUP_CODE` and open the new link. It replaces that account and signs it out everywhere. Always make a new code, never go back to an old one.

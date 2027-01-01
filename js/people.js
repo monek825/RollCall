@@ -105,6 +105,13 @@ function findByName(users, name, group) {
 }
 /** Children on the pasted list who have no account yet. */
 export const matchRoster = (users, name, group) => findByName(users.filter((user) => !user.username), name, group);
-/** Somebody who forgot their account, or whose first try got lost on bad internet. One word is too little to say so. */
-export const hasAccount = (users, name, group) => new Set(sameName(name).split(' ')).size > 1
-  && findByName(users.filter((user) => user.username && user.role !== 'supervisor' && sameName(user.display_name).includes(' ')), name, group).length > 0;
+/** Accounts a request may really belong to: somebody who forgot the password and asks again. One shared word says nothing. */
+export const similarAccounts = (users, name) => {
+  const words = (text) => [...new Set(sameName(text).split(' ').filter(Boolean))];
+  const mine = words(name);
+  return users.filter((user) => {
+    const listed = words(user.display_name);
+    const shared = listed.filter((word) => mine.includes(word)).length;
+    return user.username && shared === Math.min(mine.length, listed.length) && (shared > 1 || mine.length === listed.length);
+  });
+};

@@ -2,13 +2,14 @@
 // so what people try in the sample is what the server does. A handler gets the whole data and saves a changed copy.
 import { dayKey, findSession, groupOn, isPractice, nextDuty, nextPractice, sessionsFor, SITES, slotKey, useSpecials } from './schedule.js';
 import { isDone, isMistake, isOpen, LIMITS } from './attendance.js';
-import { LEVELS, hasAccount, matchRoster, sameName, whoLogsIn } from './people.js';
+import { LEVELS, matchRoster, sameName, whoLogsIn } from './people.js';
 import { toUsername } from './text.js';
 import { cleanBody, cleanParams } from './shapes.js';
 import { importPeople, quarterActions, startTerms } from './actions-quarter.js';
 import { picActions } from './actions-pic.js';
 
 const MIN_PASSWORD = 6;
+const MOST_REQUESTS = 100;
 const PAGE = 200;
 const isServer = (user) => user.role !== 'supervisor';
 const id = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
@@ -32,9 +33,19 @@ export function freeUsername(db, text) {
   for (let n = 1; ; n += 1) if (!taken.has(n > 1 ? `${base}${n}` : base)) return n > 1 ? `${base}${n}` : base;
 }
 
+/** The users with one account more. A child on the list takes over that entry, so kelompok and earlier attendance stay theirs. */
+function withAccount(db, { display_name, group_code, password }) {
+  need(sameName(display_name), 'invalid_display_name');
+  const listed = matchRoster(db.users, display_name, group_code || '');
+  need(listed.length < 2, 'name_not_unique');
+  const known = listed[0] || { id: id(), display_name, role: 'participant', group_code: group_code || '', level: '', family: '' };
+  const user = { ...known, username: freeUsername(db, known.display_name), password };
+  return { user, users: listed[0] ? db.users.map((u) => (u.id === user.id ? user : u)) : [...db.users, user] };
+}
+
 /** Requests that change nothing. Everything else must be sent as a POST. */
 export const READS = new Set(['me', 'my_attendance', 'my_next_duty', 'my_service_rewards', 'my_code', 'my_group',
-  'participants', 'anomalies', 'history', 'mass_group_assignments', 'special_masses', 'service_stats', 'quarter_plan', 'join_code']);
+  'participants', 'anomalies', 'history', 'mass_group_assignments', 'special_masses', 'service_stats', 'quarter_plan']);
 
 const byParticipant = (rows) => rows.reduce((map, row) => {
   if (!map.has(row.participant_id)) map.set(row.participant_id, []);
@@ -68,28 +79,20 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
   const OPEN_ACTIONS = {
     login(db, body) {
       const user = whoLogsIn(db.users, body.username);
+      const asked = !user && db.requests.find((one) => sameName(one.display_name) === sameName(body.username));
       // One answer for a wrong name and a wrong password, so nobody can find out who has an account.
-      need(passwords.matches(user, body.password), 'invalid_credentials');
+      need(passwords.matches(user || (asked ? { username: 'asked', password: asked.password } : undefined), body.password), 'invalid_credentials');
+      need(user, 'not_accepted');
       return { user: publicUser(user) };
     },
-    /** A pengurus may add a child. A child needs the link of the pengurus, because this page is open to everybody. */
-    register(db, body, params, caller) {
-      const isStaff = caller?.role === 'supervisor';
-      need(isStaff || (db.join_code ? passwords.isSame(body.code, db.join_code) : isSample), 'join_code_wrong');
-      need(/^[a-z0-9_]{3,32}$/.test(body.username), 'invalid_username');
-      need(!db.users.some((u) => u.username === body.username), 'username_taken');
-      needPassword(body.password);
+    /** Anybody may ask for an account. Nothing exists until a pengurus says yes, and the answer never says who is on the list. */
+    ask_account(db, body) {
       need(sameName(body.display_name), 'invalid_display_name');
-      // A child on the pasted list takes over that entry, so earlier attendance stays theirs. The role never comes from here.
-      const listed = matchRoster(db.users, body.display_name, body.group_code || '');
-      // One word is too little to take over somebody's entry, also when it is typed twice.
-      const isVague = !isStaff && listed[0] && new Set(sameName(body.display_name).split(' ')).size < 2 && sameName(listed[0].display_name) !== sameName(body.display_name);
-      need(listed.length < 2 && !isVague, 'name_not_unique');
-      need(isStaff || listed.length || !hasAccount(db.users, body.display_name, body.group_code || ''), 'has_account');
-      const known = listed[0] || { id: id(), display_name: body.display_name, group_code: body.group_code || '', level: '', family: '' };
-      const user = { ...known, username: body.username, password: passwords.hash(body.password), role: 'participant' };
-      save({ ...db, users: db.users.some((u) => u.id === user.id) ? db.users.map((u) => (u.id === user.id ? user : u)) : [...db.users, user] });
-      return { user: publicUser(user) };
+      needPassword(body.password);
+      need(db.requests.length < MOST_REQUESTS, 'too_many_requests');
+      const { display_name, group_code } = body;
+      save({ ...db, requests: [...db.requests, { id: id(), display_name, group_code, password: passwords.hash(body.password), day: dayKey() }] });
+      return { ok: true };
     },
     logout: () => ({ ok: true }),
   };
@@ -176,7 +179,8 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
         today: (now.get(u.id) || [])
           .sort((a, b) => b.punch_in.localeCompare(a.punch_in))[0] || null,
       }));
-      return { day, participants };
+      const requests = db.requests.map(({ password, ...asked }) => asked);
+      return { day, participants, requests };
     },
     anomalies(db) {
       const open_sessions = db.attendance.filter(isOpen).map((r) => ({
@@ -230,12 +234,25 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       need(db.users.some((u) => u.id === childId && isServer(u)), 'qr_no_child');
       return { participant_id: childId };
     },
-    /** The secret part of the link that children use to make their account. A new one ends the old link. */
-    join_code: (db) => ({ code: db.join_code || '' }),
-    new_join_code(db) {
-      const code = id().replaceAll('-', '').slice(0, 20);
-      save({ ...db, join_code: code });
-      return { code };
+    /** A new child, added by a pengurus. */
+    register(db, body) {
+      needPassword(body.password);
+      const { users, user } = withAccount(db, { ...body, password: passwords.hash(body.password) });
+      save({ ...db, users });
+      return { user: publicUser(user) };
+    },
+    /** Yes makes the account with the password the child chose, no only takes the request away. */
+    answer_request(db, body) {
+      const asked = db.requests.find((one) => one.id === body.id);
+      need(asked, 'changed_elsewhere');
+      const requests = db.requests.filter((one) => one !== asked);
+      if (!body.accept) { save({ ...db, requests }); return { ok: true }; }
+      const name = sameName(asked.display_name);
+      // A login name counts too: whoever types it must always reach the account that had it first.
+      need(!db.users.some((u) => u.username && (sameName(u.display_name) === name || u.username === toUsername(name))), 'has_account');
+      const { users, user } = withAccount(db, asked);
+      save({ ...db, users, requests });
+      return { user: publicUser(user) };
     },
     mass_group_assignments: (db) => ({
       assignments: Object.entries(db.overrides).map(([key, group_code]) => {
