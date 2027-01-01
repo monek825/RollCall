@@ -1,5 +1,6 @@
 // Misa besar on the Jadwal page, and the pages where a pengurus taps names: petugas, senior and PMB.
 import { dayKey, GROUPS } from './schedule.js';
+import { isSameFeast } from './feasts.js';
 import { LEVELS } from './people.js';
 import { clock, esc, shortDate, weekdayName } from './text.js';
 import { icon } from './art.js';
@@ -7,7 +8,7 @@ import { head, personRow } from './ui.js';
 
 const whenText = (mass) => `${esc(weekdayName(mass.day))} ${esc(shortDate(mass.day))}`;
 /** All Masses of the same feast, such as the four of Minggu Palma. */
-export const feastOf = (mass, masses) => masses.filter((other) => other.name === mass.name && other.day.slice(0, 4) === mass.day.slice(0, 4));
+export const feastOf = (mass, masses) => masses.filter((other) => isSameFeast(other, mass));
 
 /** Mass times to choose from. When two churches have a Mass at the same time, each church gets its own row. */
 export function massChips(masses, active, action) {
@@ -29,7 +30,7 @@ export function specialList(masses) {
       <b>${esc(shortDate(feast[feast.length - 1].day))}</b><span><strong>${esc(feast[0].name)}</strong>${feast.length} Misa</span>
       <i class="letter${empty ? ' unset' : ''}">${empty ? '<span class="sr">Belum ada petugas</span>?' : `<span class="sr">Petugas lengkap</span>${icon('check')}`}</i></button>`;
   }).join('');
-  return `${rows ? `<h2>Misa besar</h2><div class="slots">${rows}</div>` : ''}<button type="button" class="big quiet" data-do="new-special" data-key="new-special">Tambah Misa besar</button>`;
+  return `${rows ? `<h2>Misa lain</h2><div class="slots">${rows}</div>` : ''}<button type="button" class="big quiet" data-do="new-special" data-key="new-special">Tambah Misa lain</button>`;
 }
 
 /** Senior first, PMB last. Without any senior or PMB there is one list and no headings. */

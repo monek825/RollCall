@@ -58,13 +58,14 @@ export const dayKey = (date = new Date()) =>
 const weekdayOf = (day) => new Date(`${day}T12:00:00+07:00`).getUTCDay();
 
 const weekendMasses = (day) => ({ 0: SCHEDULE.sunday, 6: SCHEDULE.saturday })[weekdayOf(day)] || [];
-/** On a feast the usual Masses make way. Any other Misa besar only replaces the one at its own time and church. */
-const isReplaced = (day, session) => specialsOn(day).some((mass) => isFeast(mass.name) || (mass.time === session.time && mass.site === session.site));
+const hasFeast = (day) => specialsOn(day).some((mass) => isFeast(mass.name));
+/** On a feast the usual Masses and practice make way. Any other Misa besar only replaces the one at its own time and church. */
+const isReplaced = (day, session) => hasFeast(day) || specialsOn(day).some((mass) => mass.time === session.time && mass.site === session.site);
 
 /** Everything attendance can be taken for on a day, in order of time. Most weekdays have nothing. */
 export function sessionsFor(day) {
   const usual = weekendMasses(day).filter((session) => !isReplaced(day, session));
-  return [...usual, ...specialsOn(day), ...(weekdayOf(day) === 6 && !specialsOn(day).length ? [PRACTICE_SESSION] : [])].sort((a, b) => a.time.localeCompare(b.time));
+  return [...usual, ...specialsOn(day), ...(weekdayOf(day) === 6 && !hasFeast(day) ? [PRACTICE_SESSION] : [])].sort((a, b) => a.time.localeCompare(b.time));
 }
 
 export const findSession = (id) => specials.find((mass) => mass.id === id) || ALL_SESSIONS.find((session) => session.id === id) || null;
@@ -135,7 +136,7 @@ export function nextDuty(group, overrides = {}, now = Date.now(), childId = '', 
 
 /** The five groups of the next day and the one of the next Saturday practise. The parish's lists since September 2026 all follow this. */
 export function practiceGroups(day, overrides = {}) {
-  if (weekdayOf(day) !== 6 || specialsOn(day).length) return '';
+  if (weekdayOf(day) !== 6 || hasFeast(day)) return '';
   return dutyGroups(addDays(day, 1), overrides) + dutyGroups(addDays(day, 7), overrides);
 }
 /** Practice is for a coming Mass, so the kelompok on the day of that Mass counts: the last practice of a quarter is already for the next one. */
