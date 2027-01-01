@@ -543,7 +543,7 @@ async function pasteKids(form) {
   const logins = await makeAccounts(accounts, form.querySelector('.big'));
   closeSheet();
   await loadCoordinator();
-  toast([hasPeople && `${added} anak baru`, moved && `${moved} pindah kelompok`, families && `${families} kakak adik`, list.staff.length && `${list.staff.length} pengurus`, accounts.length && `${logins.made} akun baru`].filter(Boolean).join(', '));
+  toast([hasPeople && `${added} anak baru`, moved && `${moved} pindah kelompok`, families && `${families} kakak adik`, list.staff.length && `${list.staff.length} pengurus`, accounts.length && `${logins.made} akun baru`, logins.fixed && `${logins.fixed} sandi diperbaiki`].filter(Boolean).join(', '));
   if (logins.unknown.length) openSheet('Belum ada di daftar', `<h2>${logins.unknown.length} nama belum ada di daftar</h2><p class="hint">${logins.unknown.map(esc).join('<br>')}</p><button type="button" class="big" data-do="close-sheet">Oke</button>`);
   lost = unknown.map((name) => ({ name, family: list.families.find((names) => names.includes(name)) }));
   askLost();
@@ -551,13 +551,13 @@ async function pasteKids(form) {
 
 /** Ready accounts, a few at a time. Stopped halfway? The same list again makes the rest. */
 async function makeAccounts(accounts, button) {
-  let done = { made: 0, unknown: [] };
+  let done = { made: 0, fixed: 0, unknown: [] };
   button.disabled = accounts.length > 0;
   try {
     for (let i = 0; i < accounts.length; i += ACCOUNTS_AT_ONCE) {
       button.textContent = `${i} dari ${accounts.length} akun`;
-      const { made, unknown } = await api('make_accounts', { body: { people: accounts.slice(i, i + ACCOUNTS_AT_ONCE) } });
-      done = { made: done.made + made, unknown: [...done.unknown, ...unknown] };
+      const { made, fixed, unknown } = await api('make_accounts', { body: { people: accounts.slice(i, i + ACCOUNTS_AT_ONCE) } });
+      done = { made: done.made + made, fixed: done.fixed + fixed, unknown: [...done.unknown, ...unknown] };
     }
   } finally {
     button.disabled = false;

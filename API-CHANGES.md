@@ -15,7 +15,7 @@ Every request is `/functions/v1/app?action=...`. Reading is a GET, everything el
 | `register` | supervisor | `display_name`, `group_code`, `password` | Adds a child. A name on the list takes over that entry |
 | `change_password` | signed in | `old_password`, `password` | Signs out every other phone of that account |
 | `reset_password` | supervisor | `participant_id`, `password` | Children only. Signs the child out everywhere |
-| `make_accounts` | supervisor | `people`: at most 10 of `name`, `password` | Accounts for children and pengurus already on the list. Whoever has one keeps it. Names it does not know come back in `unknown` |
+| `make_accounts` | supervisor | `people`: at most 10 of `name`, `password` and maybe `was` | Accounts for children and pengurus already on the list. Whoever has one keeps it; the password only changes when `was` is still the one in use. Names it does not know come back in `unknown` |
 | `staff_account` | supervisor | `id` of the staff name, `password` | Makes the account of a pengurus or gives a new password |
 | `my_code` | participant, pic | none | The signed QR text, good for two minutes |
 | `read_code` | supervisor | `code` | Whose QR it is |

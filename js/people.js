@@ -7,7 +7,8 @@ export const LEVELS = [['senior', 'Senior'], ['', 'Misdinar'], ['pmb', 'PMB']];
 const MAX_NAME = 64;
 export const sameName = (name) => String(name || '').normalize('NFD').replace(/[^\p{L}\s]/gu, '').trim().toLowerCase().replace(/\s+/g, ' ');
 
-const ACCOUNT = /^(.+?)[\s,;:-]+(\d{6})$/;
+// "Budi 110810 ganti 081110": the first password was wrong, so it is replaced where it is still in use.
+const ACCOUNT = /^(.+?)[\s,;:-]+(\d{6})(?:\s+ganti\s+(\d{6}))?$/i;
 const LEVEL_MARK = /\s*\((senior|misdinar|pmb)\)$/i;
 const heading = (line) => {
   const letter = (line.match(/^(?:kelompok|kelompk|klp|kel)\b[\s.:-]*([a-z])\b/i) || line.match(/^([a-z])$/i))?.[1].toUpperCase();
@@ -59,8 +60,8 @@ export function parseList(text) {
       const [, name, letter = ''] = clean.match(/^(.+?)(?:\s*\(([a-z])\))?$/i);
       if (name.length <= MAX_NAME) list.staff.push({ name, group_code: GROUPS.includes(letter.toUpperCase()) ? letter.toUpperCase() : '' });
     } else if (part.kind === 'account') {
-      const [, name, password] = clean.match(ACCOUNT) || [];
-      if (name && name.length <= MAX_NAME) list.accounts.push({ name, password });
+      const [, name, password, was] = clean.match(ACCOUNT) || [];
+      if (name && name.length <= MAX_NAME) list.accounts.push({ name, password, ...(was ? { was } : {}) });
     } else if (part.kind === 'group') {
       const level = clean.match(LEVEL_MARK)?.[1].toLowerCase();
       const name = clean.replace(LEVEL_MARK, '');

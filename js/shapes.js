@@ -57,7 +57,7 @@ export const BODIES = {
   save_staff: { id: maybe(idOrNone), name, group_code: maybe(letterOrNone), is_overseer: maybe(flag) },
   remove_staff: { id },
   staff_account: { id, password },
-  make_accounts: { people: list(row({ name, password }), 10) },
+  make_accounts: { people: list(row({ name, password, was: maybe(password) }), 10) },
   set_families: { families: list(list(id, 20), PEOPLE) },
 };
 

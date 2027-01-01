@@ -74,3 +74,9 @@ test('the list of ready accounts', () => {
   assert.equal(listProblem(text), '');
   assert.match(listProblem('Akun\nBudi Contoh 1 2 2015'), /6 angka/);
 });
+
+test('a line can correct a first password', () => {
+  const text = 'Akun\nBudi Contoh 110810 ganti 081110\nSiti Contoh 020316';
+  assert.equal(listProblem(text), '');
+  assert.deepEqual(parseList(text).accounts, [{ name: 'Budi Contoh', password: '110810', was: '081110' }, { name: 'Siti Contoh', password: '020316' }]);
+});

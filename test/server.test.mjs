@@ -409,8 +409,8 @@ test('everybody picks any 6 characters', () => {
 test('ready accounts: the whole list at once, in the kelompok of the list, and nobody loses an account', () => {
   const p = parishWithPeople();
   const people = [['Tanpa Akun', '010215'], ['Ayu', '020210'], ['Adi Contoh', '030312'], ['Tidak Dikenal', '040412']].map(([name, password]) => ({ name, password }));
-  assert.deepEqual(p.ok('make_accounts', { token: p.boss, body: { people } }), { made: 2, unknown: ['Tidak Dikenal'] });
-  assert.deepEqual(p.ok('make_accounts', { token: p.boss, body: { people } }), { made: 0, unknown: ['Tidak Dikenal'] });
+  assert.deepEqual(p.ok('make_accounts', { token: p.boss, body: { people } }), { made: 2, fixed: 0, unknown: ['Tidak Dikenal'] });
+  assert.deepEqual(p.ok('make_accounts', { token: p.boss, body: { people } }), { made: 0, fixed: 0, unknown: ['Tidak Dikenal'] });
   const enter = (username, password) => p.ask('login', { body: { username, password } }).reply;
   const child = enter('tanpa  AKUN', '010215').user;
   assert.deepEqual([child.role, child.group_code, child.username], ['participant', 'H', 'tanpa_akun']);
@@ -621,4 +621,16 @@ test('a romo, frater or pendamping asks, and gets full access only when a pengur
   ask('Jaga Contoh');
   const [guard] = p.ok('participants', { token: p.boss }).requests;
   assert.equal(p.code('answer_request', { token: p.boss, body: { id: guard.id, accept: true, is_overseer: true } }), 'staff_exists');
+});
+
+test('a wrong first password is corrected, but never one that somebody chose', () => {
+  const p = parishWithPeople();
+  const send = (people) => p.ok('make_accounts', { token: p.boss, body: { people } });
+  const enter = (username, password) => p.code('login', { body: { username, password } });
+  send([{ name: 'Tanpa Akun', password: '081110' }, { name: 'Ayu', password: '050309' }]);
+  const people = [{ name: 'Tanpa Akun', password: '110810', was: '081110' }, { name: 'Ayu', password: '090305', was: '050309' }, { name: 'Adi Contoh', password: '010203', was: '020103' }];
+  assert.deepEqual(send(people), { made: 0, fixed: 2, unknown: [] });
+  assert.deepEqual(send(people), { made: 0, fixed: 0, unknown: [] }, 'twice does no harm');
+  assert.deepEqual([enter('Tanpa Akun', '110810'), enter('Tanpa Akun', '081110'), enter('Ayu', '090305'), enter('Adi Contoh', 'pisang1234')], [undefined, 'invalid_credentials', undefined, undefined]);
+  assert.equal(p.code('make_accounts', { token: p.adi.token, body: { people } }), 'forbidden');
 });

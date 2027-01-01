@@ -131,25 +131,34 @@ export function quarterActions({ save, need, passwords, needPassword, freeUserna
     },
     /**
      * Ready accounts for people who are on the list already, children and pengurus. Few at a time: a password is slow to store.
-     * Whoever has an account keeps it with its password, so the same list can be sent twice.
+     * Whoever has an account keeps it with its password, so the same list can be sent twice. Only a first password that
+     * was wrong, `was`, makes way, and only while that person still has it.
      */
     make_accounts(db, body) {
       let next = db;
       let made = 0;
+      let fixed = 0;
       const unknown = [];
-      for (const { name, password } of body.people) {
+      for (const { name, password, was } of body.people) {
         needPassword(password);
         const isNamed = (one) => sameName(one) === sameName(name);
         const child = next.users.find((user) => user.role !== 'supervisor' && isNamed(user.display_name));
         const person = !child && next.staff.find((one) => isNamed(one.name));
         if (!child && !person) { unknown.push(name); continue; }
-        if (child ? child.username : next.users.some((user) => user.staff_id === person.id)) continue;
+        const account = child ? child.username && child : next.users.find((user) => user.staff_id === person.id);
+        if (account) {
+          if (!was || !passwords.matches(account, was)) continue;
+          const corrected = { ...account, password: passwords.hash(password) };
+          next = { ...next, users: next.users.map((user) => (user.id === corrected.id ? corrected : user)) };
+          fixed += 1;
+          continue;
+        }
         const user = child ? { ...child, username: freeUsername(next, child.display_name), password: passwords.hash(password) } : staffUser(next, person, password);
         next = { ...next, users: [...next.users.filter((one) => one.id !== user.id), user] };
         made += 1;
       }
-      if (made) save(next);
-      return { made, unknown };
+      if (made || fixed) save(next);
+      return { made, fixed, unknown };
     },
     remove_staff(db, body, params, caller) {
       need(caller.staff_id !== body.id, 'own_account');

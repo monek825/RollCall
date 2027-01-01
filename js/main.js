@@ -226,6 +226,7 @@ async function join(form) {
   const group = form.elements.group.value;
   const password = form.elements.password.value;
   if (!toUsername(name)) { showProblem(form, 'name', 'Isi nama dulu.'); return; }
+  if (name.includes('@')) { showProblem(form, 'name', 'Tulis nama, bukan email.'); return; }
   if (!group) { showProblem(form, 'group', 'Pilih kelompok dulu.'); return; }
   if (password.length < MIN_PASSWORD) { showProblem(form, 'password', errorText({ code: 'invalid_password' })); return; }
   const button = form.querySelector('.big');
