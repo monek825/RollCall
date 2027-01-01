@@ -7,7 +7,7 @@ import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName, plainLogin } from './text.js';
 import { byLevel, feastOf, levelPage, officersPage, specialList } from './special.js';
 import { comingMasses, massAt, myMass } from './mine.js';
-import { massLines, massList, signupPage } from './signup.js';
+import { helperSection, massLines, massList, signupPage } from './signup.js';
 import { absentees } from './team.js';
 import { connectPlan, editTimes, forgetPlan, planActions, planForms } from './plan.js';
 import { LEVELS, listProblem, parseList, sameName, similarAccounts } from './people.js';
@@ -140,13 +140,13 @@ const shortName = (kid) => shortNameIn(kid, data.kids);
 const levelName = (kid) => (kid.level ? LEVELS.find(([key]) => key === kid.level)[1] : '');
 
 /** Like a line in a log: who, and since when. A child outside today's group is in the page but hidden, so the search finds a substitute at once. */
-function tile(kid, isOther = false) {
+function tile(kid, isOther = false, isHelper = false) {
   const { key, record } = statusOf(kid);
   return personRow(kid, `data-do="tile" data-key="tile-${esc(kid.id)}" aria-label="${esc(kid.display_name)}, ${STATUS_WORD[key]}"${isOther ? ' data-other hidden' : ''}${data.busy.has(kid.id) ? ' aria-busy="true"' : ''}`,
-    { kind: key, note: { done: 'Pulang', 'late-out': STATUS_WORD[key] }[key] || levelName(kid), state: clockOf(key === 'done' ? record.punch_out : record?.punch_in), tick: key !== 'out' });
+    { kind: key, note: { done: 'Pulang', 'late-out': STATUS_WORD[key] }[key] || (isHelper && kid.group_code ? `Kelompok ${esc(kid.group_code)}` : levelName(kid)), state: clockOf(key === 'done' ? record.punch_out : record?.punch_in), tick: key !== 'out' });
 }
 
-const grid = (kids, others = []) => `<div class="people">${kids.map((kid) => tile(kid)).join('')}${others.map((kid) => tile(kid, true)).join('')}</div>`;
+const grid = (kids) => `<div class="people">${kids.map((kid) => tile(kid)).join('')}</div>`;
 const searchBox = () => `<label class="find">${icon('search')}<input class="search" type="search" data-input="search" data-key="search" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="Cari nama" aria-label="Cari nama" value="${esc(data.query)}"></label>`;
 const NOT_FOUND = '<p class="hint not-found" role="status" hidden>Tidak ketemu</p>';
 
@@ -203,7 +203,7 @@ function toggleSignup(id) {
 /** An empty parish: the one thing to do first. */
 const startHere = () => `${head('Belum ada anak', 'Mulai dari daftar anak')}<div class="pad"><button type="button" class="big" data-do="paste-kids">Tempel daftar</button><button type="button" class="big quiet" data-do="new-kid">Tambah satu anak</button></div>`;
 
-/** Only the group on duty, plus whoever is already here. The search finds everybody else. */
+/** The group on duty, then who helps from another group. The search finds everybody else. */
 function roll() {
   if (data.viewDay && data.viewDay !== today()) return pastDay();
   if (!data.kids.length) return startHere();
@@ -213,15 +213,13 @@ function roll() {
   const active = { ...session(), day: attendDay() };
   const isExpected = expects(active.day, active, data.overrides, data.terms);
   const isHere = (kid) => { const { key, record } = statusOf(kid); return key === 'late-out' || record?.mass_session === active.id; };
-  const onDuty = data.kids.filter((kid) => isExpected(kid) || isHere(kid));
-  const showAll = !data.kids.some(isExpected);
-  const shown = showAll ? data.kids : onDuty;
-  const others = data.kids.filter((kid) => !shown.includes(kid));
   // Whoever said yes stands on top. The rest of the kelompok stays in sight: some come without having said so.
   const ticked = new Set(plannedFor(active));
-  const first = data.kids.filter((kid) => ticked.has(kid.id));
-  const isSplit = first.length && !showAll && !active.participant_ids;
-  const list = isSplit ? `<section class="level"><h2>Akan tugas</h2>${grid(first)}</section><section class="level"><h2>Lainnya</h2>${grid(shown.filter((kid) => !ticked.has(kid.id)), others.filter((kid) => !ticked.has(kid.id)))}</section>` : grid(shown, others);
+  const team = data.kids.filter(isExpected);
+  const first = active.participant_ids ? [] : team.filter((kid) => ticked.has(kid.id));
+  const main = first.length ? `<section class="level"><h2>Akan tugas</h2>${grid(first)}</section><section class="level"><h2>Lainnya</h2>${grid(team.filter((kid) => !ticked.has(kid.id)))}</section>` : grid(team);
+  const helpers = data.kids.filter((kid) => !isExpected(kid));
+  const list = team.length ? `${main}${helperSection(helpers.map((kid) => tile(kid, !ticked.has(kid.id) && !isHere(kid), true)))}` : grid(data.kids);
   const toPlan = isPractice(active.id) ? mine() : active;
   const isAnyoneHere = data.kids.some((kid) => isOpen(statusOf(kid).record));
   return `${massTop('Siapa hadir?', active, isTrial() ? 'Contoh: ' : '')}
@@ -639,6 +637,13 @@ export const coordinatorActions = {
   signup: ({ id }) => { update({ signup: id, query: '' }); window.scrollTo(0, 0); },
   'other-mass': () => { hideToast(); otherMasses(); },
   'signup-kid': ({ id }) => toggleSignup(id),
+  // The search box is on the page already: inside the tap, so that a phone opens its keyboard.
+  helper: () => {
+    window.scrollTo(0, 0);
+    const box = document.querySelector('.search');
+    box.placeholder = 'Nama yang bantu';
+    box.focus();
+  },
   'signup-done': () => { update({ signup: '', query: '' }); window.scrollTo(0, 0); toast('Tersimpan'); },
   mass: ({ id }) => pickMass(id),
   'far-yes': () => afterAsk?.(),

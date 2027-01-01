@@ -41,14 +41,18 @@ export function massList(book, username, masses, tag) {
     .map(([site, own]) => `<section class="by-church"><${tag}>${esc(site)}</${tag}><div class="slots">${own.map(row).join('')}</div></section>`).join('');
 }
 
-/** The kelompok of this Mass is listed; the search finds everybody else. Every tap is saved at once. */
+/** Children of another kelompok who help out. Rows that are not chosen are hidden, and then the search finds them. */
+export const helperSection = (rows) => `<section class="level"><h2>Yang bantu</h2><div class="people">${rows.join('')}</div></section>
+    <button type="button" class="big quiet" data-do="helper" data-key="helper">Tambah yang bantu</button>`;
+
+/** The kelompok of this Mass is listed, then who helps; the search finds everybody else. Every tap is saved at once. */
 export function signupPage({ mass, ids, book, top, isToday, searchBox, notFound, more }) {
   const picked = new Set(ids);
   const letters = groupAt(book, mass);
-  const isListed = (kid) => picked.has(kid.id) || !letters || letters === groupOn(book.terms, kid)(mass.day);
-  const tile = pickTile('signup-kid', picked, (kid) => (isListed(kid) ? '' : ' data-other hidden'));
+  const isTeam = (kid) => !letters || letters === groupOn(book.terms, kid)(mass.day);
+  const tile = pickTile('signup-kid', picked, (kid) => (isTeam(kid) || picked.has(kid.id) ? '' : ' data-other hidden'));
   return `${top}
     <div class="pad">${isToday ? '' : `<p class="hint scan">${icon('qr')}<span>Scan QR muncul di sini ${dayText(mass)}</span></p>`}
-    ${searchBox}<section class="level"><h2>${letters ? `Kelompok ${esc(letters)}` : 'Semua anak'}</h2><div class="people">${book.kids.map(tile).join('')}</div></section>${notFound}${more}</div>
+    ${searchBox}<section class="level"><h2>${letters ? `Kelompok ${esc(letters)}` : 'Semua anak'}</h2><div class="people">${book.kids.filter(isTeam).map(tile).join('')}</div></section>${letters ? helperSection(book.kids.filter((kid) => !isTeam(kid)).map(tile)) : ''}${notFound}${more}</div>
     ${bar(`${picked.size} tugas`, 'signup-done', 'Selesai')}`;
 }
