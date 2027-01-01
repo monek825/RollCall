@@ -38,9 +38,9 @@ export function byLevel(kids, render) {
   return parts.map(([label, list]) => `<section class="level">${parts.length > 1 ? `<h2>${label}</h2>` : ''}<div class="people">${list.map(render).join('')}</div></section>`).join('');
 }
 
-export const pickTile = (action, picked) => (kid) => {
+export const pickTile = (action, picked, attrsOf = () => '') => (kid) => {
   const isOn = picked.has(kid.id);
-  return personRow(kid, `data-do="${action}" data-key="${action}-${esc(kid.id)}" aria-pressed="${isOn}"`, { kind: isOn ? 'in' : '', note: kid.group_code ? `Kelompok ${kid.group_code}` : '', tick: isOn });
+  return personRow(kid, `data-do="${action}" data-key="${action}-${esc(kid.id)}" aria-pressed="${isOn}"${attrsOf(kid)}`, { kind: isOn ? 'in' : '', note: kid.group_code ? `Kelompok ${kid.group_code}` : '', tick: isOn });
 };
 export const bar = (text, action, label, id = '') => `<div class="bar"><strong aria-live="polite">${text}</strong><button type="button" class="big" data-do="${action}" data-id="${esc(id)}" data-key="bar">${label}</button></div>`;
 

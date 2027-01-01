@@ -72,20 +72,23 @@ export const findSession = (id) => specials.find((mass) => mass.id === id) || AL
 
 export const sessionStart = (day, session) => Date.parse(`${day}T${session.time}:00+07:00`);
 
-/** The Mass a coordinator most likely means now: the latest one that opens within the hour, at their own church if known. */
+/** The Mass a coordinator most likely means now: the latest one that opens within the hour and is not over, at their own church if known. */
 export function currentSession(day, now = Date.now(), site = '') {
   const all = sessionsFor(day);
   const isNear = all.some((session) => session.site === site);
   const sessions = isNear ? all.filter((session) => session.site === site || isPractice(session.id)) : all;
   const open = sessions.filter((session) => sessionStart(day, session) - (isPractice(session.id) ? PRACTICE_BEFORE_MS : OPEN_BEFORE_MS) <= now);
-  return open[open.length - 1] || sessions[0] || null;
+  const last = open[open.length - 1];
+  // Two hours after the start it is over, and whoever is early is early for the next one.
+  const next = sessions[open.length];
+  return (last && !(next && isFarFrom(day, last, now)) ? last : next) || null;
 }
 
 /** More than two hours before or after the start: probably the wrong Mass or the wrong day. */
 export const isFarFrom = (day, session, now = Date.now()) => Math.abs(now - sessionStart(day, session)) > 2 * 60 * 60 * 1000;
 
 export const slotKey = (day, sessionId) => `${day}|${sessionId}`;
-const groupAt = (day, session, overrides) => overrides[slotKey(day, session.id)] || ROTA[day]?.[weekendMasses(day).indexOf(session)] || '';
+const groupAt = (day, session, overrides) => overrides[slotKey(day, session.id)] || ROTA[day]?.[weekendMasses(day).findIndex((one) => one.id === session.id)] || '';
 
 function monthSlots(year, month, overrides) {
   const pad = (n) => String(n).padStart(2, '0');

@@ -9,6 +9,7 @@ const LISTS = {
   terms: (row) => row.from,
   staff: (row) => row.id,
   requests: (row) => row.id,
+  plans: (row) => row.key,
 };
 const VALUES = { overrides: {}, duty: {}, absences: {}, groups_since: '' };
 

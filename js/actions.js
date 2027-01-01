@@ -45,7 +45,7 @@ function withAccount(db, { display_name, group_code, password }) {
 
 /** Requests that change nothing. Everything else must be sent as a POST. */
 export const READS = new Set(['me', 'my_attendance', 'my_next_duty', 'my_service_rewards', 'my_code', 'my_group',
-  'participants', 'anomalies', 'history', 'mass_group_assignments', 'special_masses', 'service_stats', 'quarter_plan']);
+  'participants', 'anomalies', 'history', 'mass_group_assignments', 'special_masses', 'service_stats', 'quarter_plan', 'mass_plans']);
 
 const byParticipant = (rows) => rows.reduce((map, row) => {
   if (!map.has(row.participant_id)) map.set(row.participant_id, []);
@@ -309,8 +309,24 @@ export function createActions({ save, passwords, codes, keepPhoto, isSample = fa
       const child = db.users.find((u) => u.id === body.participant_id && isServer(u));
       need(child, 'request_failed');
       const keep = (row) => row.participant_id !== child.id;
-      save({ ...db, users: db.users.filter((u) => u !== child), attendance: db.attendance.filter(keep), claims: db.claims.filter(keep), specials: db.specials.map((m) => ({ ...m, participant_ids: m.participant_ids.filter((other) => other !== child.id) })), thanks: db.thanks.filter(keep) });
+      save({ ...db, users: db.users.filter((u) => u !== child), attendance: db.attendance.filter(keep), claims: db.claims.filter(keep), specials: db.specials.map((m) => ({ ...m, participant_ids: m.participant_ids.filter((other) => other !== child.id) })), plans: db.plans.map((plan) => (plan.ids.includes(child.id) ? { ...plan, ids: plan.ids.filter((other) => other !== child.id) } : plan)), thanks: db.thanks.filter(keep) });
       return { ok: true };
+    },
+    /** Who said yes beforehand: of one day, or of today and later. It says nothing about who came. */
+    mass_plans(db, body, params) {
+      const today = dayKey();
+      return { items: db.plans.filter(({ key }) => (params.day ? key.startsWith(`${params.day}|`) : key >= today)), groups_since: db.groups_since || '' };
+    },
+    /** Only the change is sent, so two pengurus can tick at the same time. A Misa besar keeps its own list. */
+    save_plan(db, body) {
+      const { day, mass_session, add, remove } = body;
+      need(day >= dayKey() && !isPractice(mass_session) && !db.specials.some((m) => m.id === mass_session) && sessionsFor(day).some((one) => one.id === mass_session), 'wrong_mass');
+      const key = slotKey(day, mass_session);
+      const known = new Set(db.users.filter(isServer).map((u) => u.id));
+      const before = db.plans.find((plan) => plan.key === key)?.ids || [];
+      const plan = { key, ids: [...new Set([...before, ...add])].filter((child) => known.has(child) && !remove.includes(child)) };
+      save({ ...db, plans: [...db.plans.filter((one) => one.key !== key), plan] });
+      return { plan };
     },
     special_masses: (db) => ({ items: db.specials }),
     /** Adds `masses` to one feast and takes out those in `off`. One that another pengurus just added is in neither list and stays; so does one with petugas or attendance. */

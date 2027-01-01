@@ -6,6 +6,8 @@ import { bySlot } from './feasts.js';
 import { isDone, isMistake, LIMITS, isOpen, isOverdue } from './attendance.js';
 import { clock, clockOf, errorText, esc, firstName, shortDate, shortName as shortNameIn, weekdayName, plainLogin } from './text.js';
 import { byLevel, feastOf, levelPage, massChips, officersPage, specialList } from './special.js';
+import { comingMasses, signupPage } from './signup.js';
+import { absentees } from './team.js';
 import { connectPlan, editTimes, forgetPlan, planActions, planForms } from './plan.js';
 import { LEVELS, listProblem, parseList, sameName, similarAccounts } from './people.js';
 import { easyPassword, loginCard } from './logins.js';
@@ -25,7 +27,7 @@ const HOLD_MS = 2 * 60 * 60 * 1000;
 
 const empty = {
   ...EMPTY_BOOK,
-  kids: null, open: [], specials: [], officers: null, leveling: null, overrides: {}, sessionId: '', heldAt: 0, farOk: '', viewDay: '', dayRecords: null,
+  kids: null, open: [], specials: [], officers: null, leveling: null, overrides: {}, sessionId: '', heldAt: 0, farOk: '', viewDay: '', dayRecords: null, dayPlans: null, plans: {}, isPlanning: false, signup: '',
   busy: new Set(), failed: false, query: '', showAll: false, group: '', rotaCount: ROTA_STEP, stats: null, period: 'month', statsCount: STATS_STEP,
 };
 let data = empty;
@@ -69,6 +71,7 @@ async function closeForgotten(open) {
 const PERIODS = [['month', 'Bulan ini', () => `${today().slice(0, 8)}01`], ['all', 'Semua', () => '']];
 const loadStats = async () => (await api('service_stats', { params: { since: PERIODS.find(([key]) => key === data.period)[2]() } })).items;
 
+const byKey = (plans) => Object.fromEntries(plans.map(({ key, ids }) => [key, ids]));
 let loadRun = 0;
 // An answer that was on its way while something was being saved is old news: it would undo the tap on screen, so it is asked again.
 let saves = 0;
@@ -96,8 +99,8 @@ export async function loadCoordinator() {
     keepSessionCurrent();
     const issues = await api('anomalies');
     const open = await closeForgotten(issues.open_sessions || []).catch(() => issues.open_sessions || []);
-    const [roster, rota, stats, book] = await Promise.all([
-      api('participants', { params: { mass_session: data.sessionId } }), api('mass_group_assignments'), loadStats().catch(() => null), api('quarter_plan').catch(() => ({})),
+    const [roster, rota, stats, book, plans] = await Promise.all([
+      api('participants', { params: { mass_session: data.sessionId } }), api('mass_group_assignments'), loadStats().catch(() => null), api('quarter_plan').catch(() => ({})), api('mass_plans').then(({ items: rows }) => ({ plans: byKey(rows) })).catch(() => ({})),
     ]);
     if (run !== loadRun) return;
     if (isOld()) {
@@ -106,7 +109,7 @@ export async function loadCoordinator() {
       return;
     }
     const overrides = Object.fromEntries((rota.assignments || []).map((a) => [slotKey(a.day, a.mass_session), a.group_code]));
-    update({ kids: roster.participants || [], requests: roster.requests || [], open, overrides, stats, ...book, failed: false });
+    update({ kids: roster.participants || [], requests: roster.requests || [], open, overrides, stats, ...book, ...plans, failed: false });
   } catch (error) {
     if (run === loadRun) update({ failed: true });
     throw error;
@@ -148,8 +151,9 @@ function pastDay() {
   const groups = sessionsFor(data.viewDay).map((mass) => {
     const first = new Map(rows.filter((record) => record.mass_session === mass.id).sort((a, b) => b.punch_in.localeCompare(a.punch_in)).map((record) => [record.participant_id, record]));
     const here = [...first.values()].sort((a, b) => a.punch_in.localeCompare(b.punch_in));
-    return here.length ? `<h2>${massText(mass)}</h2><ul class="people">${here.map((record) => (
-      plainRow(kidById(record.participant_id) || { id: record.participant_id, display_name: 'Misdinar' }, { state: clockOf(record.punch_in) }))).join('')}</ul>` : '';
+    const away = absentees({ day: data.viewDay, session: mass, kids: data.kids, present: new Set(first.keys()), planned: data.dayPlans.plans[slotKey(data.viewDay, mass.id)], overrides: data.overrides, terms: data.terms, since: data.dayPlans.since });
+    return here.length ? `<h2>${massText(mass)}</h2><h3>Hadir, ${here.length}</h3><ul class="people">${here.map((record) => (
+      plainRow(kidById(record.participant_id) || { id: record.participant_id, display_name: 'Misdinar' }, { state: clockOf(record.punch_in) }))).join('')}</ul>${away.length ? `<h3>Tidak hadir, ${away.length}</h3><ul class="people">${away.map((kid) => plainRow(kid, { note: levelName(kid) })).join('')}</ul>` : ''}` : '';
   }).join('');
   return `${top}<div class="pad">${groups || '<p class="hint">Tidak ada yang hadir</p>'}<button type="button" class="big" data-do="today">Kembali</button></div>`;
 }
@@ -162,6 +166,34 @@ function noMass() {
   return `${head('Tidak ada Misa', text, dayPicker())}<div class="pad"><p class="hint">Hari ini tidak ada absen</p></div>`;
 }
 
+// --- Siapa akan tugas ---
+
+const signupMass = (masses = comingMasses()) => masses.find((mass) => mass.id === data.signup) || masses[0];
+const plannedFor = (day, mass) => mass.participant_ids || data.plans[slotKey(day, mass.id)] || [];
+function signup() {
+  const masses = comingMasses();
+  const mass = signupMass(masses);
+  return signupPage({ mass, masses, ids: plannedFor(mass.day, mass).filter(kidById), kids: data.kids, overrides: data.overrides, terms: data.terms, action: dayPicker(), searchBox: searchBox(), notFound: NOT_FOUND });
+}
+function openSignup(id) {
+  update({ isPlanning: true, signup: id, query: '' });
+  window.scrollTo(0, 0);
+}
+function toggleSignup(id) {
+  const mass = signupMass();
+  const ids = plannedFor(mass.day, mass);
+  const change = ids.includes(id) ? { add: [], remove: [id] } : { add: [id], remove: [] };
+  const next = [...ids.filter((one) => one !== id), ...change.add];
+  if (mass.participant_ids) {
+    const specials = data.specials.map((one) => (one.id === mass.id ? { ...one, participant_ids: next } : one));
+    useSpecials(specials);
+    update({ specials, query: '' });
+    return saveNext('save_special_mass', { id: mass.id, ...change });
+  }
+  update({ plans: { ...data.plans, [slotKey(mass.day, mass.id)]: next }, query: '' });
+  return saveNext('save_plan', { day: mass.day, mass_session: mass.id, ...change });
+}
+
 /** An empty parish: the one thing to do first. */
 const startHere = () => `${head('Belum ada anak', 'Mulai dari daftar anak')}<div class="pad"><button type="button" class="big" data-do="paste-kids">Tempel daftar</button><button type="button" class="big quiet" data-do="new-kid">Tambah satu anak</button></div>`;
 
@@ -171,17 +203,24 @@ function roll() {
   const masses = massesToday();
   const active = session();
   if (!data.kids.length) return startHere();
-  if (!active) return noMass();
-  const isExpected = expects(isTrial() ? nextSlot().day : today(), active, data.overrides, data.terms);
+  if (data.isPlanning || !active) return comingMasses().length ? signup() : noMass();
+  const day = isTrial() ? nextSlot().day : today();
+  const isExpected = expects(day, active, data.overrides, data.terms);
   const isHere = (kid) => { const { key, record } = statusOf(kid); return key === 'late-out' || record?.mass_session === active.id; };
   const onDuty = data.kids.filter((kid) => isExpected(kid) || isHere(kid));
   const showAll = data.showAll || !data.kids.some(isExpected);
   const shown = showAll ? data.kids : onDuty;
   const others = data.kids.filter((kid) => !shown.includes(kid));
+  // Whoever said yes stands on top. The rest of the kelompok stays in sight: some come without having said so.
+  const planned = new Set(plannedFor(day, active));
+  const first = data.kids.filter((kid) => planned.has(kid.id));
+  const isSplit = first.length && !showAll && !active.participant_ids;
+  const list = isSplit ? `<section class="level"><h2>Akan tugas</h2>${grid(first)}</section><section class="level"><h2>Lainnya</h2>${grid(shown.filter((kid) => !planned.has(kid.id)), others.filter((kid) => !planned.has(kid.id)))}</section>` : grid(shown, others);
   const isAnyoneHere = data.kids.some((kid) => isOpen(statusOf(kid).record));
   return `${head('Siapa hadir?', `${isTrial() ? 'Contoh: ' : ''}${massText(active)}`, dayPicker(), massChips(masses, active, 'mass'))}
     <div class="pad"><button type="button" class="big scan" data-do="scan" data-key="scan">${icon('qr')}Scan QR</button>${searchBox()}
-    ${grid(shown, others)}${NOT_FOUND}
+    ${list}${NOT_FOUND}
+    ${isPractice(active.id) ? '' : `<button type="button" class="big quiet" data-do="signup" data-id="${esc(active.id)}" data-key="signup">Siapa tugas?</button>`}
     ${showAll ? '' : '<button type="button" class="big quiet" data-do="show-all" data-key="show-all">Anak lain</button>'}
     ${isAnyoneHere ? '<button type="button" class="big quiet" data-do="all-out" data-key="all-out">Semua pulang</button>' : ''}</div>`;
 }
@@ -588,6 +627,9 @@ export function coordinatorScreen(tab, meScreen) {
 export const coordinatorActions = {
   tile: ({ id }) => tapTile(id),
   scan: () => { hideToast(); unlessFar(() => openScanner(`${session().name ? `${session().name} ` : ''}${clock(session().time)} ${session().site}`, markScanned)); },
+  signup: ({ id }) => openSignup(id),
+  'signup-kid': ({ id }) => toggleSignup(id),
+  'signup-done': () => { update({ isPlanning: false, signup: '', query: '' }); window.scrollTo(0, 0); toast('Tersimpan'); },
   'show-all': () => update({ showAll: true }),
   mass: ({ id }) => pickMass(id),
   'far-yes': () => afterAsk?.(),
@@ -629,7 +671,7 @@ export const coordinatorActions = {
 };
 
 /** A search or a full list opened on one tab must not follow the coordinator to the next. */
-export const resetFilters = () => { data = { ...data, query: '', showAll: false, officers: null, leveling: null, sibling: '', letter: data.draft ? data.letter : '' }; };
+export const resetFilters = () => { data = { ...data, query: '', showAll: false, officers: null, leveling: null, isPlanning: false, signup: '', sibling: '', letter: data.draft ? data.letter : '' }; };
 export const coordinatorInputs = { ...guardInputs, ...groupInputs };
 export const pickGroup = (group) => update({ group });
 
@@ -647,8 +689,8 @@ export async function pickDay(day) {
   if (!day || day > today()) return;
   if (day === today()) { update({ viewDay: '', dayRecords: null }); return; }
   update({ viewDay: day, dayRecords: null });
-  const dayRecords = await apiAll('history', { day });
-  if (data.viewDay === day) update({ dayRecords });
+  const [dayRecords, plans] = await Promise.all([apiAll('history', { day }), api('mass_plans', { params: { day } })]);
+  if (data.viewDay === day) update({ dayRecords, dayPlans: { plans: byKey(plans.items), since: plans.groups_since } });
 }
 
 export const coordinatorForms = {

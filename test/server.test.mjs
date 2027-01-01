@@ -134,7 +134,7 @@ test('every action is closed to everybody it is not for', () => {
   const kid = ['my_attendance', 'my_code', 'my_next_duty', 'my_service_rewards', 'see_thanks', 'claim_service_point'];
   const pic = ['my_group', 'scan_member', 'thank'];
   const staff = ['participants', 'anomalies', 'history', 'punch', 'resolve_punch', 'read_code', 'answer_request', 'mass_group_assignments', 'save_mass_group_assignment', 'save_mass_group_assignments',
-    'reset_password', 'register', 'save_acolyte_group', 'set_pic', 'import_participants', 'remove_participant', 'special_masses', 'save_special_masses', 'save_special_mass', 'set_level', 'remove_special_mass', 'service_stats',
+    'reset_password', 'register', 'save_acolyte_group', 'set_pic', 'import_participants', 'remove_participant', 'special_masses', 'save_special_masses', 'save_special_mass', 'set_level', 'remove_special_mass', 'mass_plans', 'save_plan', 'service_stats',
     'cutoff', 'quarter_plan', 'save_groups', 'move_in_term', 'save_duty', 'save_staff', 'remove_staff', 'staff_account', 'make_accounts', 'set_families'];
   const known = new Set([...all, ...kid, ...pic, ...staff, 'login', 'ask_account', 'setup', 'logout']);
   assert.deepEqual([...Object.keys(BODIES), ...READS].filter((action) => !known.has(action)), [], 'an action is missing from this test');
@@ -573,4 +573,23 @@ test('an orang tua pendamping has full access but never a place in the jaga sche
   const { username } = p.ok('staff_account', { token: p.boss, body: { id: ayu.id, password: 'pisang1234' } });
   const token = p.ask('login', { body: { username, password: 'pisang1234' } }).cookie.token;
   assert.equal(p.ok('participants', { token }).participants.length, 5);
+});
+
+test('who will serve is ticked before the Mass and is not attendance', () => {
+  const p = parishWithPeople();
+  const slot = { day: SUNDAY, mass_session: 'sun_0800_yakobus' };
+  const save = (change, token = p.boss) => p.ask('save_plan', { token, body: { ...slot, add: [], remove: [], ...change } }).reply;
+  save({ add: [p.adi.id, p.siti.id, 'nobody'] });
+  save({ add: [p.budi.id], remove: [p.siti.id] });
+  const plans = () => p.ok('mass_plans', { token: p.boss }).items;
+  assert.deepEqual(plans(), [{ key: `${SUNDAY}|sun_0800_yakobus`, ids: [p.adi.id, p.budi.id] }]);
+  assert.equal(p.ok('history', { token: p.boss }).items.length, 0, 'a yes is no attendance');
+  assert.equal(p.ok('me', { token: p.adi.token }).user.username, 'adi_contoh');
+  assert.equal(p.code('mass_plans', { token: p.rina.token }), 'forbidden');
+  for (const wrong of [{ day: '2026-12-27' }, { day: '2027-01-05' }, { day: '2027-01-02', mass_session: 'sat_1830_latihan' }]) assert.equal(save(wrong).error, 'wrong_mass');
+  p.ok('remove_participant', { token: p.boss, body: { participant_id: p.budi.id } });
+  assert.deepEqual(plans()[0].ids, [p.adi.id]);
+  at('2027-01-10', '07:00');
+  assert.equal(plans().length, 0);
+  assert.equal(p.ok('mass_plans', { token: p.boss, params: { day: SUNDAY } }).items.length, 1);
 });

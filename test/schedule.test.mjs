@@ -61,6 +61,8 @@ test('coordinator edits win', () => {
 test('picks the Mass that is about to start', () => {
   assert.equal(currentSession('2027-01-03', Date.parse('2027-01-03T10:15:00+07:00')).id, 'sun_1100_yakobus');
   assert.equal(currentSession('2027-01-03', Date.parse('2027-01-03T05:00:00+07:00')).id, 'sun_0730_p2');
+  const sunday = (time) => currentSession('2027-01-03', Date.parse(`2027-01-03T${time}:00+07:00`), 'St Yakobus').id;
+  assert.deepEqual(['11:50', '13:00', '13:30', '15:50', '16:00', '20:00'].map(sunday), ['sun_1100_yakobus', 'sun_1100_yakobus', 'sun_1700_yakobus', 'sun_1700_yakobus', 'sun_1700_yakobus', 'sun_1700_yakobus'], 'early for 17.00 is not late for 11.00');
 });
 
 test('day rolls over at midnight in Jakarta', () => {

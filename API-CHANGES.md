@@ -43,6 +43,8 @@ New role `pic`: a child who also looks after one group. A PIC may do everything 
 | `remove_participant` | supervisor | `participant_id` | `ok`. Removes the child with attendance, stars and thanks |
 | `special_masses` | supervisor | none | `items`: `id`, `name`, `day`, `time`, `site`, `participant_ids` |
 | `save_special_masses` | supervisor | `name`, `days`, `masses` and `off` (`day`, `time`, `site`) | `items`: all Misa besar. With `off`, only those are taken out and any other Mass stays; `mass_replaced` when it would push out a usual Mass that has attendance. Without `off`: Makes `masses` the full list for that name on those days: adds new ones, keeps known ones with their petugas, removes the rest. One with petugas or attendance is never removed here. Refuse a new one in the past, an unknown church, and one that another Misa besar already has at that day, time and church |
+| `mass_plans` | supervisor | `day` as a parameter, or none for today and later | `items` of `{ key, ids }`: who said beforehand that they will serve. It says nothing about who came |
+| `save_plan` | supervisor | `day`, `mass_session`, `add`, `remove` (lists of children) | `plan`. Ticks who will serve at a usual Mass. Only the change is sent |
 | `save_special_mass` | supervisor | `id`, `add`, `remove` (lists of children) | `mass`. Changes the petugas of one Mass. Only the change is sent, so two pengurus can choose at the same time |
 | `set_level` | supervisor | `participant_id`, `level`: `senior`, `pmb` or empty | `ok` |
 | `remove_special_mass` | supervisor | `id` | `ok`. Refuse it once somebody is marked as here |

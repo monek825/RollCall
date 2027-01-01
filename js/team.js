@@ -15,6 +15,16 @@ export function scanNow(members, overrides = {}, now = Date.now(), terms = []) {
   return session ? { day, session } : null;
 }
 
+/** Who did not come: of those ticked beforehand, else of the whole kelompok. Nobody when that is not known. */
+export function absentees({ day, session, kids, present, planned = [], overrides = {}, terms = [], since = '' }) {
+  if (isPractice(session.id) || !present.size) return [];
+  const named = session.participant_ids || planned;
+  const isKnown = named.length || (day >= since && lettersAt(day, session, overrides));
+  if (!isKnown) return [];
+  const isExpected = named.length ? (kid) => named.includes(kid.id) : expects(day, session, overrides, terms);
+  return kids.filter((kid) => isExpected(kid) && !present.has(kid.id));
+}
+
 /** Past Masses and practices of a kelompok, newest first. One that nobody at all was marked for was never recorded, so it is left out. */
 export function groupHistory({ members, attendance, overrides = {}, terms = [], since = '', now = Date.now() }) {
   const rows = attendance.filter((row) => !isMistake(row));
