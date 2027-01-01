@@ -1,10 +1,10 @@
 // Sample parish kept in this browser, with the same rules as the real server. The real site ships without this file.
-import { dayKey, sessionsFor, upcomingRota } from './schedule.js';
+import { dayKey, sessionsFor, slotKey, upcomingRota } from './schedule.js';
 import { SAMPLE_KIDS, SAMPLE_LEVELS, sampleCrowd, sampleStaff } from './demo-sample.js';
 import { ActionError, createActions } from './actions.js';
 import { qrText, readQr } from './qr.js';
 
-const KEY = 'rollcall.demo-v10';
+const KEY = 'rollcall.demo-v11';
 const iso = (ms) => new Date(ms).toISOString();
 
 export function demoEnabled() {
@@ -26,8 +26,10 @@ function seed() {
   const today = dayKey();
   const now = Date.now();
   const session = (sessionsFor(today)[0] || upcomingRota()[0].session).id; // no Mass today: the next one, as on the attendance page
+  const staff = sampleStaff();
+  const [next] = upcomingRota();
   const users = [
-    { id: 'demo-supervisor', username: 'pengurus', display_name: 'Pengurus', role: 'supervisor', password: 'contoh123' },
+    { id: 'demo-supervisor', staff_id: staff[6].id, username: 'pengurus', display_name: 'Pengurus', role: 'supervisor', password: 'contoh123' },
     { id: 'demo-admin', username: 'admin', display_name: 'Admin', role: 'supervisor', password: '123456' },
     ...SAMPLE_KIDS.map(([username, name, group, , password = 'contoh123']) => ({
       id: `demo-${username}`, username, display_name: name, role: username === 'pic' ? 'pic' : 'participant', password, group_code: group, level: SAMPLE_LEVELS[username] || '', family: '',
@@ -51,8 +53,8 @@ function seed() {
     thanks: [],
     specials: [],
     terms: [],
-    staff: sampleStaff(),
-    duty: {},
+    staff,
+    duty: { [slotKey(next.day, next.session.id)]: [staff[6].id, staff[1].id] }, // the sample pengurus and one more; admin has no Mass and chooses
     absences: {},
     plans: [],
     requests: [{ id: 'demo-ask', display_name: 'Gita Anggrek', group_code: 'H', password: 'contoh123', day: today }, { id: 'demo-ask-2', display_name: 'Frater Contoh', group_code: '', password: 'contoh123', day: today }],

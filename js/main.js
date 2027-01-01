@@ -118,7 +118,7 @@ function render() {
   again?.focus({ preventScroll: true });
   if (active === 'search' && again) again.setSelectionRange(caret, caret);
 }
-connect(render);
+connect(render, () => state.user?.username || '');
 
 /** A child may have become PIC or changed kelompok meanwhile. */
 async function loadOwn() {

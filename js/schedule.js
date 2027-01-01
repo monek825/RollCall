@@ -48,7 +48,6 @@ const ROTA = {
   '2027-03-27': 'D', '2027-03-28': 'CEFBK',
 };
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
-const OPEN_BEFORE_MS = 60 * 60 * 1000;
 const PRACTICE_BEFORE_MS = 30 * 60 * 1000; // the 17.00 Mass is still going on before that
 const PRACTICE_LOOKAHEAD_DAYS = 100;
 const addDays = (day, count) => new Date(Date.parse(`${day}T12:00:00Z`) + count * 86400000).toISOString().slice(0, 10);
@@ -72,17 +71,12 @@ export const findSession = (id) => specials.find((mass) => mass.id === id) || AL
 
 export const sessionStart = (day, session) => Date.parse(`${day}T${session.time}:00+07:00`);
 
-/** The Mass a coordinator most likely means now: the latest one that opens within the hour and is not over, at their own church if known. */
-export function currentSession(day, now = Date.now(), site = '') {
-  const all = sessionsFor(day);
-  const isNear = all.some((session) => session.site === site);
-  const sessions = isNear ? all.filter((session) => session.site === site || isPractice(session.id)) : all;
-  const open = sessions.filter((session) => sessionStart(day, session) - (isPractice(session.id) ? PRACTICE_BEFORE_MS : OPEN_BEFORE_MS) <= now);
-  const last = open[open.length - 1];
-  // Two hours after the start it is over, and whoever is early is early for the next one.
-  const next = sessions[open.length];
-  return (last && !(next && isFarFrom(day, last, now)) ? last : next) || null;
-}
+/** A Mass or practice counts as running for two hours. */
+export const isOver = (day, session, now = Date.now()) => sessionStart(day, session) + 2 * 60 * 60 * 1000 <= now;
+
+/** The practice that is open now. */
+export const practiceNow = (day, now = Date.now()) => sessionsFor(day).find((session) => (
+  isPractice(session.id) && sessionStart(day, session) - PRACTICE_BEFORE_MS <= now && !isOver(day, session, now))) || null;
 
 /** More than two hours before or after the start: probably the wrong Mass or the wrong day. */
 export const isFarFrom = (day, session, now = Date.now()) => Math.abs(now - sessionStart(day, session)) > 2 * 60 * 60 * 1000;

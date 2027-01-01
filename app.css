@@ -117,6 +117,7 @@ button.star-big:active .icon { transform: scale(.94); }
 .qr[src=""] { visibility: hidden; }
 .qr-card { overflow: hidden; border-radius: 28px; background: #fff; }
 .scan { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.hint.scan { text-align: left; }
 .scanner { width: 100%; height: 100%; max-width: none; max-height: none; border: 0; padding: 20px 20px calc(24px + env(safe-area-inset-bottom)); background: #000; color: #fff; overflow: hidden; }
 .scanner[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) max-content auto; justify-items: center; gap: 16px; }
 .scanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -228,6 +229,7 @@ select { font: inherit; font-weight: 700; color: inherit; width: 100%; height: 5
 .masses.wrap { flex-wrap: wrap; }
 .masses.wrap .mass { flex: 1 0 auto; padding: 0 12px; }
 .by-church { display: grid; gap: 4px; }
+section.by-church { gap: 10px; width: 100%; text-align: left; }
 .level { display: grid; gap: 10px; }
 .level:not(:has(.tile:not([hidden]))) { display: none; }
 /* Stays above the menu: the list of names is long */
@@ -236,6 +238,7 @@ select { font: inherit; font-weight: 700; color: inherit; width: 100%; height: 5
 .screen:has(.bar) { padding-bottom: calc(var(--tabs) + 190px); }
 body:has(.bar) .toast { bottom: calc(var(--tabs) + 92px + env(safe-area-inset-bottom)); }
 #sheet .slots { width: 100%; }
+#sheet .by-church .slot { gap: 8px; }
 #sheet h2:focus-visible { outline: none; }
 #sheet .mark { width: 96px; height: 96px; margin: 0 auto; background: var(--tint); }
 #sheet .mark .icon { width: 54px; height: 54px; }

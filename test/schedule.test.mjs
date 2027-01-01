@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { easterDay, nextSeasons } from '../js/feasts.js';
-import { currentSession, dayKey, expects, findSession, isFarFrom, isPractice, nextDuty, nextPractice, practiceGroups, sessionsFor, upcomingRota, slotKey, useSpecials, GROUPS } from '../js/schedule.js';
+import { dayKey, expects, findSession, isFarFrom, isPractice, nextDuty, nextPractice, practiceGroups, sessionsFor, upcomingRota, slotKey, useSpecials, GROUPS } from '../js/schedule.js';
 import { isDone, isMistake, isOpen, nextGoal, titleOf } from '../js/attendance.js';
 import { shortName, toUsername } from '../js/text.js';
 
@@ -58,13 +58,6 @@ test('coordinator edits win', () => {
   assert.equal(nextDuty(other, edited, now.getTime()).day, first.day);
 });
 
-test('picks the Mass that is about to start', () => {
-  assert.equal(currentSession('2027-01-03', Date.parse('2027-01-03T10:15:00+07:00')).id, 'sun_1100_yakobus');
-  assert.equal(currentSession('2027-01-03', Date.parse('2027-01-03T05:00:00+07:00')).id, 'sun_0730_p2');
-  const sunday = (time) => currentSession('2027-01-03', Date.parse(`2027-01-03T${time}:00+07:00`), 'St Yakobus').id;
-  assert.deepEqual(['11:50', '13:00', '13:30', '15:50', '16:00', '20:00'].map(sunday), ['sun_1100_yakobus', 'sun_1100_yakobus', 'sun_1700_yakobus', 'sun_1700_yakobus', 'sun_1700_yakobus', 'sun_1700_yakobus'], 'early for 17.00 is not late for 11.00');
-});
-
 test('day rolls over at midnight in Jakarta', () => {
   assert.equal(dayKey(at('2026-12-31T16:59:00Z')), '2026-12-31');
   assert.equal(dayKey(at('2026-12-31T17:00:00Z')), '2027-01-01');
@@ -82,17 +75,8 @@ test('names become usernames', () => {
   assert.equal(toUsername('José'), 'jose');
 });
 
-test('a coordinator who picked a church stays at that church', () => {
-  const at0705 = Date.parse('2027-01-03T07:05:00+07:00');
-  assert.equal(currentSession('2027-01-03', at0705, 'Pegangsaan Dua').id, 'sun_0730_p2');
-  const saturday = (time) => currentSession('2027-01-02', Date.parse(`2027-01-02T${time}:00+07:00`), 'Pegangsaan Dua').id;
-  assert.equal(saturday('16:45'), 'sat_1700_yakobus');
-  assert.equal(saturday('17:45'), 'sat_1700_yakobus');
-  assert.equal(saturday('18:15'), 'sat_1830_latihan');
-});
-
 test('an odd hour is noticed', () => {
-  const mass = currentSession('2027-01-02');
+  const [mass] = sessionsFor('2027-01-02');
   assert.ok(isFarFrom('2027-01-02', mass, Date.parse('2027-01-02T09:00:00+07:00')));
   assert.ok(!isFarFrom('2027-01-02', mass, Date.parse('2027-01-02T16:30:00+07:00')));
 });
@@ -106,7 +90,6 @@ test('Saturday 18.30 is practice, weekdays have nothing', () => {
   assert.ok(!expects('2027-01-02', practice)({ group_code: 'G' }));
   assert.ok(!expects('2027-01-02', practice)({ group_code: '' }));
   assert.deepEqual(sessionsFor('2027-01-05'), []);
-  assert.equal(currentSession('2027-01-05'), null);
   assert.ok(findSession('weekday_1830_yakobus'));
 });
 
