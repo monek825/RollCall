@@ -13,7 +13,7 @@ import { readPhoto } from './photo.js';
 
 const REFRESH_MS = 60000;
 const QR_REFRESH_MS = 15000;
-const MIN_PASSWORD = 8;
+const MIN_PASSWORD = 6;
 const CHANGE_WAIT_MS = 1500;
 const app = document.getElementById('app');
 // The links pengurus share: #daftar=code makes a child's account, #mulai=code the very first pengurus.
@@ -48,7 +48,7 @@ const gateForm = () => (state.joining ? joinForm() : loginForm());
 const joinForm = () => (!canJoin() ? `<p class="hint">${errorText({ code: 'join_code_wrong' })}</p>` : `<form data-form="join" novalidate>${gateError()}
     <label>Nama lengkap<input name="name" maxlength="64" autocomplete="name" autocapitalize="words" spellcheck="false" value="${esc(state.name)}"></label>
     <label>Kelompok<select name="group"><option value="">Pilih</option>${GROUPS.map((g) => `<option>${g}</option>`).join('')}</select></label>
-    ${passwordField(`Buat sandi, minimal ${MIN_PASSWORD} huruf`, 'new-password')}
+    ${passwordField(`Buat sandi, minimal ${MIN_PASSWORD} huruf atau angka`, 'new-password')}
     <button class="big">Buat akun</button></form>`);
 const loginForm = () => `<form data-form="login" novalidate>
     <label>Nama masuk<input name="name" autocomplete="username" autocapitalize="none" spellcheck="false" value="${esc(state.name)}"></label>

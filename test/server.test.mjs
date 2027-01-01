@@ -70,7 +70,7 @@ test('children need the link, take over their own entry and never get another ro
   const child = { username: 'tanpa', password: 'pisang1234', display_name: 'Tanpa Akun', group_code: 'H' };
   assert.equal(p.code('register', { body: child }), 'join_code_wrong');
   assert.equal(p.code('register', { body: { ...child, code: 'nope' } }), 'join_code_wrong');
-  assert.equal(p.code('register', { body: { ...child, code: p.link, password: 'pendek' } }), 'invalid_password');
+  assert.equal(p.code('register', { body: { ...child, code: p.link, password: '12345' } }), 'invalid_password');
   assert.equal(p.code('register', { body: { ...child, code: p.link, username: 'adi' } }), 'username_taken');
   const before = p.ok('participants', { token: p.boss }).participants;
   const got = p.ok('register', { body: { ...child, code: p.link, role: 'supervisor', id: 'mine', level: 'senior' } });
@@ -367,13 +367,21 @@ test('a new setup code replaces a lost first account, an old one never works aga
   assert.equal(later.handle({ method: 'POST', action: 'login', body: { username: 'kepala', password: STAFF_PASSWORD } }).reply.error, 'invalid_credentials');
 });
 
-test('one word of a name does not open somebody else\'s entry, and easy passwords are refused', () => {
+test('one word of a name does not open somebody else\'s entry; a child picks any 6 characters, a pengurus does not', () => {
   const p = parishWithPeople();
   const join = (display_name, password = 'pisang1234', username = 'tanpa') => p.code('register', { body: { username, password, display_name, group_code: 'H', code: p.link } });
   for (const vague of ['Tanpa', 'Tanpa Tanpa', ' akun  AKUN ']) assert.equal(join(vague), 'name_not_unique', vague);
-  for (const easy of ['12345678', '11111111', 'password1', 'Misdinar2027', 'tanpa1234', '!!!!1234']) assert.equal(join('Tanpa Akun', easy), 'easy_password', easy);
-  assert.equal(join('Tanpa Akun'), undefined);
-  assert.equal(p.code('change_password', { token: p.adi.token, body: { old_password: 'pisang1234', password: 'qwerty123' } }), 'easy_password');
+  assert.equal(join('Tanpa Akun', '01021'), 'invalid_password');
+  assert.equal(join('Tanpa Akun', '010215'), undefined);
+  assert.equal(p.code('login', { body: { username: 'tanpa', password: '010215' } }), undefined);
+  let old_password = 'pisang1234';
+  for (const password of ['111111', 'qwerty', 'adi123', '!!!!!!']) {
+    assert.equal(p.code('change_password', { token: p.adi.token, body: { old_password, password } }), undefined, password);
+    old_password = password;
+  }
+  const pengurus = (password) => p.code('change_password', { token: p.boss, body: { old_password: STAFF_PASSWORD, password } });
+  for (const weak of ['010215', '1234567890']) assert.equal(pengurus(weak), 'weak_password', weak);
+  for (const easy of ['Misdinar2027', 'password12', 'qwerty123456']) assert.equal(pengurus(easy), 'easy_password', easy);
 });
 
 test('a PIC who scans does not learn who marked or corrected a row', () => {

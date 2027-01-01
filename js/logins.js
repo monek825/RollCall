@@ -55,7 +55,7 @@ async function shareLink() {
 
 const field = (label, name, autocomplete) => `<label>${label}<span class="secret"><input name="${name}" type="password" autocomplete="${autocomplete}" autocapitalize="none" spellcheck="false"><button type="button" data-do="peek" aria-label="Lihat sandi">${icon('eye')}</button></span></label>`;
 const passwordSheet = ({ id: least }) => openSheet('Ganti sandi', `<h2>Ganti sandi</h2><form data-form="password" novalidate>
-  ${field('Sandi lama', 'old', 'current-password')}${field(`Sandi baru, minimal ${esc(least)} huruf`, 'password', 'new-password')}<button class="big">Simpan</button></form>`);
+  ${field('Sandi lama', 'old', 'current-password')}${field(`Sandi baru, minimal ${esc(least)} huruf${least < 10 ? ' atau angka' : ''}`, 'password', 'new-password')}<button class="big">Simpan</button></form>`);
 async function changePassword(form) {
   const button = form.querySelector('.big');
   button.disabled = true;

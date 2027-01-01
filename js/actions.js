@@ -8,7 +8,7 @@ import { cleanBody, cleanParams } from './shapes.js';
 import { importPeople, quarterActions, startTerms } from './actions-quarter.js';
 import { picActions } from './actions-pic.js';
 
-const MIN_PASSWORD = 8;
+const MIN_PASSWORD = 6;
 const MIN_STAFF_PASSWORD = 10;
 const PAGE = 200;
 const isServer = (user) => user.role !== 'supervisor';
@@ -23,16 +23,16 @@ export const need = (ok, code) => { if (!ok) throw new ActionError(code); };
 /** Without level and family: only the pengurus list sends them. */
 export const publicUser = ({ password, level, family, staff_id, ...user }) => user;
 
-// What people try first on somebody else's account, without the digits.
+// What people try first on a pengurus account, without the digits.
 const EASY = new Set(['', 'password', 'passwordku', 'sandi', 'sandiku', 'rahasia', 'misdinar', 'rafael', 'santorafael', 'yakobus', 'gereja', 'indonesia', 'jakarta', 'sayang', 'qwerty', 'qwertyui', 'qwertyuiop', 'asdfghjkl', 'abcdefgh', 'abc', 'iloveyou', 'yesus', 'tuhanyesus']);
 const isEasy = (password, username) => {
   const letters = password.toLowerCase().replace(/[^a-z]/g, '');
   return EASY.has(letters) || letters === String(username || '').replace(/[^a-z]/g, '') || /^(.)\1*$/.test(password);
 };
-/** A pengurus sees every child, so a pengurus needs a better password than a child. */
+/** A child picks any 6 characters, a birthday too. A pengurus sees every child, so a pengurus needs a better password. */
 export const needPassword = (role, password, username = '') => {
-  if (role === 'supervisor') need(password.length >= MIN_STAFF_PASSWORD && /\D/.test(password), 'weak_password');
-  need(password.length >= MIN_PASSWORD, 'invalid_password');
+  if (role !== 'supervisor') { need(password.length >= MIN_PASSWORD, 'invalid_password'); return; }
+  need(password.length >= MIN_STAFF_PASSWORD && /\D/.test(password), 'weak_password');
   need(!isEasy(password, username), 'easy_password');
 };
 

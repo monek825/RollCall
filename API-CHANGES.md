@@ -18,7 +18,7 @@ Every request is `/functions/v1/app?action=...`. Reading is a GET, everything el
 | `my_code` | participant, pic | none | The signed QR text, good for two minutes |
 | `read_code` | supervisor | `code` | Whose QR it is |
 
-- **Passwords:** children 8 or more, pengurus 10 or more, not the ones people try first (`easy_password`). Stored with scrypt.
+- **Passwords:** children any 6 characters or more; pengurus 10 or more, not only digits and not the ones people try first (`easy_password`). Stored with scrypt.
 - **Limits:** 10 wrong passwords per phone and account in 15 minutes, 200 per address in 15 minutes and 1,000 a day. An account that strangers guessed at 100 times a day stays open for whoever has hardly guessed themself. 40 sign-ins per account a day, 10 phones per account. New accounts: 300 an hour per address, 500 a day.
 - **One child, one Mass, one record.** `punch` refuses a second one (`already_done`) and a Mass of another time (`wrong_mass`). `resolve_punch` that cancels a record also takes back its star and thanks.
 - **Photos** are links that only the child, the PIC of the group and pengurus can open.

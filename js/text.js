@@ -14,7 +14,7 @@ const ERRORS = {
   wrong_mass: 'Misa ini bukan hari ini.',
   username_taken: 'Nama sudah dipakai.',
   invalid_username: 'Nama terlalu pendek.',
-  invalid_password: 'Sandi minimal 8 huruf.',
+  invalid_password: 'Sandi minimal 6 huruf atau angka.',
   easy_password: 'Mudah ditebak. Tambah kata lain.',
   invalid_display_name: 'Isi nama dulu.',
   already_punched_in: 'Anak ini belum pulang dari Misa lain.',
